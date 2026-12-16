@@ -14,7 +14,8 @@ INSTRUCTIONS = (
     "Netflix and other streaming sites open in a full-screen browser on the TV. "
     "Check get_status first when unsure what is on screen. To find something on Netflix, "
     "open https://www.netflix.com/search?q=<query>; the user picks and presses play with "
-    "their phone, or use press_key/type_text. For YouTube, use play_youtube_search."
+    "their phone, or use press_key/type_text. For YouTube, use youtube_search to see the results "
+    "and cast the one that fits best, or play_youtube_search to play the top result straight away."
 )
 
 
@@ -33,6 +34,11 @@ TOOLS = [
      "description": "Play a link on the TV: YouTube, Vimeo, Twitch, direct video/audio/stream URLs and most video sites. "
                     "Netflix, Prime Video, Disney+, Videoland, NPO Start and Spotify links open in the TV browser instead.",
      "inputSchema": _obj({"url": {"type": "string"}, "mode": MODE}, ["url"])},
+    {"name": "youtube_search",
+     "description": "Search YouTube without playing anything. Returns up to `limit` videos with url, title, channel, "
+                    "duration (seconds) and whether it is live. Play one with cast(url).",
+     "inputSchema": _obj({"query": {"type": "string"}, "limit": {"type": "integer", "default": 10}}, ["query"]),
+     "annotations": {"readOnlyHint": True}},
     {"name": "play_youtube_search",
      "description": "Search YouTube and play the top result on the TV.",
      "inputSchema": _obj({"query": {"type": "string"}, "mode": MODE}, ["query"])},
@@ -110,6 +116,9 @@ def call_tool(name, a):
             raise ValueError("That doesn't look like a link")
         where = core.cast_link(url, a.get("mode", "now"))
         return f"Opened on the TV in the {'browser' if where == 'web' else 'player'}: {url}"
+    if name == "youtube_search":
+        return [{k: r[k] for k in ("url", "title", "channel", "duration", "live")}
+                for r in core.youtube_results(a["query"], a.get("limit", 10))]
     if name == "play_youtube_search":
         core.youtube_search(a["query"], a.get("mode", "now"))
         return f"Playing the top YouTube result for {a['query']!r}"

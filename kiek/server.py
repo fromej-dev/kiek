@@ -99,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":
             return self._send(200, dict(core.update_status(), ok=True))
+        if path == "/api/youtube/search":
+            q = parse_qs(urlparse(self.path).query)
+            return self._youtube_results((q.get("query") or q.get("q") or [""])[0], (q.get("limit") or [10])[0])
         self._send(404, {"ok": False, "error": "not found"})
 
     # ------------------------------------------------------------ POST
@@ -118,6 +121,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"ok": False, "error": "No link found in what you sent"})
                 where = core.cast_link(url, data.get("mode", "now"))
                 return self._send(200, {"ok": True, "url": url, "screen": where})
+            if path == "/api/youtube/search":
+                return self._youtube_results(data.get("query") or data.get("q") or "", data.get("limit", 10))
             if path == "/api/youtube":
                 q = str(data.get("query", "")).strip()
                 if not q:
@@ -158,6 +163,20 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._send(400, {"ok": False, "error": str(e)})
         self._send(404, {"ok": False, "error": "not found"})
+
+    def _youtube_results(self, query, limit):
+        """YouTube search results without playing anything (for the result picker)."""
+        try:
+            limit = int(limit or 10)
+        except (TypeError, ValueError):
+            return self._send(400, {"ok": False, "error": "limit must be a number"})
+        try:
+            results = core.youtube_results(query, limit)
+        except ValueError as e:
+            return self._send(400, {"ok": False, "error": str(e)})
+        except RuntimeError as e:
+            return self._send(502, {"ok": False, "error": str(e)})
+        return self._send(200, {"ok": True, "query": query, "results": results})
 
     def _input(self, d):
         if not core.tv.enabled:

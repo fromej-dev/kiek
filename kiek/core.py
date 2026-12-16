@@ -467,6 +467,63 @@ def youtube_search(query, mode="now"):
     return "player"
 
 
+YTDLP = os.environ.get("KIEK_YTDLP", "yt-dlp")
+_yt_cache = {}  # (query, limit) -> (time, results)
+_yt_cache_lock = threading.Lock()
+YT_CACHE_SECONDS = 600
+
+
+def youtube_results(query, limit=10):
+    """Search YouTube without playing: [{id, url, title, channel, duration, thumb, live}]."""
+    query = " ".join(str(query or "").split())
+    if not query:
+        raise ValueError("Type what to search for")
+    limit = max(1, min(int(limit or 10), 25))
+    key = (query.lower(), limit)
+    with _yt_cache_lock:
+        hit = _yt_cache.get(key)
+        if hit and time.time() - hit[0] < YT_CACHE_SECONDS:
+            return hit[1]
+    try:
+        p = subprocess.run([YTDLP, "--flat-playlist", "-J", "--no-warnings", "--ignore-config",
+                            f"ytsearch{limit}:{query}"], capture_output=True, text=True, timeout=30)
+    except FileNotFoundError:
+        raise RuntimeError("yt-dlp isn't installed on the Pi") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("YouTube took too long to answer, try again") from None
+    if p.returncode != 0:
+        err = (p.stderr or "").strip().splitlines()
+        raise RuntimeError("YouTube search failed" + (f": {err[-1]}" if err else ""))
+    try:
+        entries = json.loads(p.stdout).get("entries") or []
+    except ValueError:
+        raise RuntimeError("YouTube search gave an unreadable answer") from None
+    results = []
+    for e in entries:
+        vid = (e or {}).get("id")
+        if not vid:
+            continue
+        url = e.get("url") or ""
+        if not url.startswith("http"):
+            url = f"https://www.youtube.com/watch?v={vid}"
+        dur = e.get("duration")
+        results.append({
+            "id": vid, "url": url, "title": e.get("title") or url,
+            "channel": e.get("channel") or e.get("uploader") or "",
+            "duration": int(dur) if isinstance(dur, (int, float)) else None,
+            "thumb": thumb_for(url) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+            "live": e.get("live_status") == "is_live",
+        })
+    with _yt_cache_lock:
+        now = time.time()
+        for k in [k for k, v in _yt_cache.items() if now - v[0] >= YT_CACHE_SECONDS]:
+            del _yt_cache[k]
+        if len(_yt_cache) >= 50:
+            _yt_cache.pop(next(iter(_yt_cache)))
+        _yt_cache[key] = (now, results)
+    return results
+
+
 def play_file(path, mode="now"):
     _leave_web()
     _load(str(path), mode)
