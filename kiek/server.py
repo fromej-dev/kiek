@@ -90,15 +90,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self._send(200, {"ok": True, "name": "Kiek", "version": core.version(),
                                     "id": core.device_id(), "hostname": socket.gethostname(),
-                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
+                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}",
+                                    "cec": core.cec.state()["cec"]})
         if not self._authorized():
             return self._send(401, {"ok": False, "error": "bad token"})
         if path == "/api/status":
-            return self._send(200, core.status())
+            return self._send(200, dict(core.status(), **core.cec.state()))
         if path == "/api/history":
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":
             return self._send(200, dict(core.update_status(), ok=True))
+        if path == "/api/tv_power":
+            return self._tv_power("status")
         self._send(404, {"ok": False, "error": "not found"})
 
     # ------------------------------------------------------------ POST
@@ -148,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "screen": where})
             if path == "/api/input":
                 return self._input(data)
+            if path == "/api/tv_power":
+                return self._tv_power(str(data.get("action", "status")))
             if path == "/api/update":
                 core.request_update()
                 return self._send(200, {"ok": True, "message": "Checking for updates. If there is one, Kiek restarts in about a minute."})
@@ -158,6 +163,19 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._send(400, {"ok": False, "error": str(e)})
         self._send(404, {"ok": False, "error": "not found"})
+
+    def _tv_power(self, action):
+        """HDMI-CEC: on/off run in the background (they can take seconds); status asks the TV."""
+        c = core.cec
+        if action not in ("on", "off", "status"):
+            return self._send(400, {"ok": False, "error": "action must be on, off or status"})
+        if not c.state()["cec"]:
+            return self._send(409, {"ok": False, "cec": False,
+                                    "error": "HDMI-CEC isn't available on the Pi (see README)"})
+        if action == "status":
+            return self._send(200, {"ok": True, "cec": True, "power": c.query_power() or "unknown"})
+        c.request(action)
+        return self._send(200, {"ok": True, "cec": True, "power": "on" if action == "on" else "standby"})
 
     def _input(self, d):
         if not core.tv.enabled:

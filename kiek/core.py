@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from cec import cec
 from tvinput import TvInput
 
 # ---------------------------------------------------------------- settings
@@ -417,6 +418,7 @@ def status():
 # ---------------------------------------------------------------- actions
 def _load(target, mode):
     """mode: 'now' replaces what plays, 'queue' appends, 'next' plays after current."""
+    cec.on_play()  # TV on + switch to the Pi (in the background)
     if mode == "queue":
         mpv.command("loadfile", target, "append-play")
     elif mode == "next":
@@ -440,6 +442,7 @@ def _leave_web():
 def open_site(url):
     if not tv.enabled:
         raise RuntimeError("The TV browser isn't installed on the Pi (see README)")
+    cec.on_play()
     try:
         mpv.command("stop")
     except Exception:
@@ -644,4 +647,5 @@ def start():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     tv.start()
     mpv.start()
+    cec.start()
     threading.Thread(target=_watcher, daemon=True).start()

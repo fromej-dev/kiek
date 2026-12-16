@@ -5,6 +5,7 @@
 #   sudo HDMI_PORT=1 ./install.sh                     TV on the second HDMI port
 #   sudo KIEK_REPO=https://github.com/you/kiek.git ./install.sh   enable updates
 #   sudo SKIP_TV_BROWSER=1 ./install.sh               no home screen / Netflix (player only)
+#   sudo KIEK_CEC=0 ./install.sh                      don't touch the TV over HDMI-CEC
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -13,6 +14,7 @@ FROM_UPDATE=0; [[ "${1:-}" == "--from-update" ]] && FROM_UPDATE=1
 # Settings: values given now win, then saved ones, then defaults.
 E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
+E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
 [[ -f /etc/default/kiek ]] && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
@@ -22,6 +24,8 @@ REPO="${E_REPO:-${KIEK_REPO:-https://github.com/fromej-dev/kiek.git}}"
 AUTO_UPDATE="${E_AUTO:-${KIEK_AUTO_UPDATE:-1}}"
 TOKEN="${E_TOKEN:-${KIEK_TOKEN:-}}"
 SKIP_TV="${E_SKIPTV:-${SKIP_TV_BROWSER:-0}}"
+CEC="${E_CEC:-${KIEK_CEC:-1}}"
+CEC_WAKE="${E_CECWAKE:-${KIEK_CEC_WAKE_ON_CAST:-1}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
@@ -30,6 +34,11 @@ REPO_DIR=/opt/kiek-src
 echo "==> Installing packages"
 apt-get update
 apt-get install -y mpv python3 avahi-daemon curl unzip gnupg git rsync ca-certificates fonts-dejavu-core
+# HDMI-CEC (TV on/off, TV remote): cec-ctl. Optional, so a failure doesn't stop the install.
+apt-get install -y v4l-utils || echo "!! v4l-utils could not be installed; HDMI-CEC stays off"
+# /dev/cec0 (HDMI0) and /dev/cec1 (HDMI1) for the video group, which Kiek's user is in
+echo 'KERNEL=="cec[0-9]*", SUBSYSTEM=="cec", GROUP="video", MODE="0660"' >/etc/udev/rules.d/60-kiek-cec.rules
+udevadm control --reload-rules && udevadm trigger --subsystem-match=cec || true
 
 echo "==> Installing latest yt-dlp (the apt version is too old for YouTube)"
 curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
@@ -141,6 +150,8 @@ KIEK_TV_UI=$([[ "$SKIP_TV" == "1" ]] && echo 0 || echo 1)
 KIEK_TOKEN=$TOKEN
 KIEK_REPO=$REPO
 KIEK_AUTO_UPDATE=$AUTO_UPDATE
+KIEK_CEC=$CEC
+KIEK_CEC_WAKE_ON_CAST=$CEC_WAKE
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek

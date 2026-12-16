@@ -72,7 +72,6 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     _attr_name = None  # the device name
     _attr_device_class = MediaPlayerDeviceClass.TV
-    _attr_supported_features = SUPPORT
     _attr_media_image_remotely_accessible = True
 
     def __init__(self, coordinator) -> None:
@@ -86,6 +85,18 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         return self.coordinator.data or {}
 
     @property
+    def _cec(self) -> bool:
+        """The Pi can switch the TV on and off over HDMI-CEC."""
+        cec = self._s.get("cec")
+        return bool(self.coordinator.info.get("cec") if cec is None else cec)
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        if self._cec:
+            return SUPPORT | MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
+        return SUPPORT
+
+    @property
     def _playing(self) -> bool:
         return bool(self._s.get("player_ready") and not self._s.get("idle"))
 
@@ -93,6 +104,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     def state(self) -> MediaPlayerState:
         if self._playing:
             return MediaPlayerState.PAUSED if self._s.get("paused") else MediaPlayerState.PLAYING
+        if self._cec and self._s.get("tv_power") == "standby":
+            return MediaPlayerState.OFF
         if self._s.get("screen") == "web":
             return MediaPlayerState.ON
         return MediaPlayerState.IDLE
@@ -169,6 +182,12 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             await self._run(coro)
         except KiekError as err:
             raise HomeAssistantError(str(err)) from err
+
+    async def async_turn_on(self) -> None:
+        await self._do(self.client.tv_power("on"))
+
+    async def async_turn_off(self) -> None:
+        await self._do(self.client.tv_power("off"))
 
     async def async_media_play(self) -> None:
         await self._do(self.client.control("play"))
