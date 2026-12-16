@@ -159,6 +159,11 @@ def test_origin_same_host_is_allowed(client):
     assert rpc(client, "ping", headers={"Origin": "http://kiek.local:8080", "Host": "kiek.local:8080"})[0] == 200
 
 
+def test_origin_same_ipv6_host_is_allowed(client):
+    headers = {"Origin": "http://[fd00::5]:8080", "Host": "[fd00::5]:8080"}
+    assert rpc(client, "ping", headers=headers)[0] == 200
+
+
 def test_mcp_needs_token_from_network(client, monkeypatch):
     import server
     monkeypatch.setattr(server.Handler, "_local", lambda self: False)

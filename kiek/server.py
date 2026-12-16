@@ -280,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": "empty upload"})
         if length > shutil.disk_usage(UPLOAD_DIR).free - 500 * 1024 * 1024:
             return self._send(507, {"ok": False, "error": "Not enough space on the Pi"})
-        dest = UPLOAD_DIR / f"{int(time.time())}_{name}"
+        dest = UPLOAD_DIR / f"{time.time_ns()}_{name}"  # ns: two uploads in the same second don't clash
         remaining = length
         with open(dest, "wb") as f:
             while remaining > 0:
@@ -301,7 +301,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin:  # block web pages from other sites (DNS rebinding)
             host = urlparse(origin).hostname or ""
-            if host not in ("localhost", "127.0.0.1", (self.headers.get("Host") or "").split(":")[0]):
+            own = urlparse("//" + (self.headers.get("Host") or "")).hostname or ""  # handles [::1]:8080 too
+            if host not in ("localhost", "127.0.0.1", "::1", own):
                 return self._send(403, {"error": "origin not allowed"})
         if not self._authorized():
             return self._send(401, {"error": "bad token"}, headers={"WWW-Authenticate": "Bearer"})

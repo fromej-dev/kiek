@@ -312,6 +312,12 @@ def test_upload_sanitises_filename(client, sent, saved):
     assert all(p.parent == core.UPLOAD_DIR for p in core.UPLOAD_DIR.rglob("*"))
 
 
+def test_upload_same_name_twice_keeps_both(client):
+    for data in (b"first", b"second"):
+        assert _upload(client, data, "clip.mp4")[0] == 200
+    assert sorted(p.read_bytes() for p in core.UPLOAD_DIR.glob("*_clip.mp4")) == [b"first", b"second"]
+
+
 def test_upload_default_name(client):
     code, body, _ = _upload(client, b"data")
     assert code == 200 and body["file"] == "upload.bin"
