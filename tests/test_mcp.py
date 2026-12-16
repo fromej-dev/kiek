@@ -170,3 +170,26 @@ def test_mcp_needs_token_from_network(client, monkeypatch):
     code, _, hdrs = rpc(client, "ping")
     assert code == 401 and hdrs["WWW-Authenticate"] == "Bearer"
     assert rpc(client, "ping", headers={"Authorization": f"Bearer {TOKEN}"})[0] == 200
+
+
+def test_tools_move_hide_restore_apps(client):
+    import apps
+
+    def tool(tool_name, **args):  # call() can't pass an argument called "name"
+        body = rpc(client, "tools/call", {"name": tool_name, "arguments": args})[1]
+        return body["result"]["isError"], body["result"]["content"][0]["text"]
+
+    apps.LAYOUT.unlink(missing_ok=True)
+    try:
+        assert tool("remove_app", name="YouTube") == (False, "Hid YouTube from the TV home screen "
+                                                                     "(restore_app puts it back)")
+        err, text = tool("list_apps")
+        listed = json.loads(text)
+        assert not err and listed["hidden"] == ["YouTube"] and listed["apps"][0]["position"] == 1
+        err, text = tool("move_app", name="Spotify", position=1)
+        assert not err and text.startswith("Moved Spotify")
+        assert core.load_apps()[0]["name"] == "Spotify"
+        assert tool("restore_app") == (False, "Put back YouTube")
+        assert tool("move_app", name="Nope", position=1)[0] is True
+    finally:
+        apps.LAYOUT.unlink(missing_ok=True)

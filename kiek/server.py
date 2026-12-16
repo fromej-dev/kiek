@@ -92,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), ctype) if f.exists() else self._send(404, "missing", "text/plain")
         if path == "/apps.json":
             return self._send(200, core.load_apps())
+        if path == "/api/apps/hidden":  # built-in apps taken off the home screen
+            return self._send(200, {"ok": True, "items": apps.hidden_apps()})
         if path.startswith("/app-icons/"):
             found = apps.icon_file(path.rsplit("/", 1)[-1])
             if not found:
@@ -170,7 +172,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._install_app(data)
             if path == "/api/apps/remove":
                 gone = apps.remove(data.get("id") or data.get("name"))
-                return self._send(200, {"ok": True, "removed": gone["name"]})
+                return self._send(200, {"ok": True, "removed": gone["name"], "hidden": bool(gone.get("hidden"))})
+            if path == "/api/apps/order":
+                return self._send(200, {"ok": True, "items": apps.set_order(data.get("ids"))})
+            if path == "/api/apps/move":
+                app = apps.move(data.get("id") or data.get("name"), data.get("position"))
+                return self._send(200, {"ok": True, "moved": app["name"]})
+            if path == "/api/apps/restore":
+                back = apps.restore(data.get("id") or data.get("name"))
+                return self._send(200, {"ok": True, "restored": [a["name"] for a in back]})
             if path == "/api/home":
                 core.go_home()
                 return self._send(200, {"ok": True})
@@ -235,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/apps/"):
             try:
                 gone = apps.remove(unquote(path[len("/api/apps/"):]))
-                return self._send(200, {"ok": True, "removed": gone["name"]})
+                return self._send(200, {"ok": True, "removed": gone["name"], "hidden": bool(gone.get("hidden"))})
             except ValueError as e:
                 return self._send(404, {"ok": False, "error": str(e)})
         self._send(404, {"ok": False, "error": "not found"})

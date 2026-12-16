@@ -30,6 +30,12 @@ def full_status():
     return dict(core.status(), **core.cec.state())
 
 
+def apps_payload():
+    """The home screen apps in order, plus the built-in ones that were hidden."""
+    import apps
+    return {"ok": True, "items": core.load_apps(), "hidden": apps.hidden_apps()}
+
+
 def encode(event, data):
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
 
@@ -136,12 +142,12 @@ class Hub:
                 if changed:
                     self._broadcast(encode("history", {"ok": True, "items": items}))
                 # apps added or removed from anywhere (share menu, remote, MCP)
-                listed = core.load_apps()
+                listed = apps_payload()
                 key = json.dumps(listed, sort_keys=True)
                 with self.lock:
                     changed, self.apps = key != self.apps, key
                 if changed:
-                    self._broadcast(encode("apps", {"ok": True, "items": listed}))
+                    self._broadcast(encode("apps", listed))
             except Exception as e:  # noqa: BLE001 - never let the sampler die
                 print(f"events: {e}", flush=True)
                 time.sleep(1)
@@ -208,11 +214,11 @@ def stream(handler):
     handler.close_connection = True
     sub = hub.subscribe()
     try:
-        s, items, listed = full_status(), core.history.list(), core.load_apps()
+        s, items, listed = full_status(), core.history.list(), apps_payload()
         hub.seed(s, time.time(), items, listed)
         first = b"retry: 3000\n\n" + encode("status", stamped(s))
         first += encode("history", {"ok": True, "items": items})
-        first += encode("apps", {"ok": True, "items": listed})
+        first += encode("apps", listed)
         handler.wfile.write(first)
         while True:
             msgs = sub.take(15)
