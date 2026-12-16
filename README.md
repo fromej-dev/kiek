@@ -348,3 +348,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `GET /api/update`, `POST /api/update` | update status (`latest` = newest version found); start an update, or `{"check_only": true}` to only look for one |
 | `POST /api/sleep` | `{"minutes"}`: stop playing and go home after that long (`0` cancels); `/api/status` then has `sleep_at` |
 | `POST /mcp` | MCP (Streamable HTTP) |
+
+## License
+
+MIT, see [LICENSE](LICENSE).
