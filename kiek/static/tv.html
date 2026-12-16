@@ -21,6 +21,8 @@
     transition:transform .15s ease, box-shadow .15s ease, outline-color .15s; outline:.25vw solid transparent; outline-offset:.25vw; }
   .tile small { font-size:.95vw; font-weight:400; color:#ffffffb0; margin-top:.3vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tile .badge { position:absolute; top:1vw; left:1.3vw; font-size:.85vw; font-weight:600; color:#ffffffc0; text-transform:uppercase; letter-spacing:.06em; }
+  .tile .appicon { position:absolute; top:1vw; left:1.3vw; width:3.4vw; height:3.4vw; border-radius:.8vw; object-fit:contain; }
+  .tile .appicon.pad { background:#ffffff; padding:.35vw; }
   .tile.recent { width:19vw; font-size:1.2vw; font-weight:600; background:#1b222c; }
   .tile.recent .t { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .tile.focus { transform:scale(1.07); outline-color:var(--text); box-shadow:0 1.2vw 3vw #000a; z-index:2; }
@@ -75,17 +77,22 @@
 <script>
 const $ = id => document.getElementById(id);
 const rows = [[], []];        // tiles per row: 0 = apps, 1 = recent
-let pos = { r: 0, c: 0 }, recentKey = '', addressShown = '';
+let pos = { r: 0, c: 0 }, recentKey = '', appsKey = '', addressShown = '';
 
 function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).catch(() => {});
 }
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
-function tile(cls, { title, sub, badge, color, onopen }) {
+function tile(cls, { title, sub, badge, color, icon, iconBg, onopen }) {
   const d = document.createElement('div');
   d.className = 'tile ' + cls;
   if (color) d.style.background = `linear-gradient(135deg, ${color}, ${color}99)`;
+  if (icon) {  // apps you added show their own icon
+    const im = new Image(); im.className = 'appicon'; im.alt = ''; im.src = icon;
+    if (iconBg) { im.classList.add('pad'); im.style.background = iconBg; }
+    im.onerror = () => im.remove(); d.append(im);
+  }
   if (badge) { const b = document.createElement('div'); b.className = 'badge'; b.textContent = badge; d.append(b); }
   const t = document.createElement('div'); t.className = 't'; t.textContent = title; d.append(t);
   if (sub) { const s = document.createElement('small'); s.textContent = sub; d.append(s); }
@@ -96,10 +103,14 @@ function tile(cls, { title, sub, badge, color, onopen }) {
 
 async function loadApps() {
   let apps = [];
-  try { apps = await (await fetch('/apps.json')).json(); } catch (e) {}
+  try { apps = await (await fetch('/apps.json')).json(); } catch (e) { return; }
+  const key = JSON.stringify(apps);
+  if (key === appsKey) return;
+  appsKey = key;
   const row = $('apps'); row.innerHTML = ''; rows[0] = [];
   for (const a of apps) {
-    const t = tile('app', { title: a.name, sub: host(a.url), color: a.color || '#24303d', onopen: () => post('/api/app', { name: a.name }) });
+    const t = tile('app', { title: a.name, sub: host(a.url), color: a.color || '#24303d', icon: a.icon,
+      iconBg: a.kind === 'pwa' && a.background_color, onopen: () => post('/api/app', { name: a.name }) });
     row.append(t); rows[0].push(t);
   }
   render();
@@ -165,7 +176,7 @@ function tick() {
 }
 tick(); setInterval(tick, 10000);
 loadApps(); loadRecent(); poll();
-setInterval(loadRecent, 4000); setInterval(poll, 2000);
+setInterval(loadRecent, 4000); setInterval(poll, 2000); setInterval(loadApps, 10000);
 window.addEventListener('focus', () => { loadRecent(); poll(); });
 </script>
 </body>

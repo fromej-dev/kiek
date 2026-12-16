@@ -69,11 +69,12 @@ public class ShareActivity extends Activity {
             String t = text == null ? "" : text;
             String host = Uri.parse(firstLink(t)).getHost();
             subtitle.setText(host != null ? host.replaceFirst("^www\\.", "") : t);
-            new Thread(() -> castText(t, mode)).start();
+            if ("app".equals(mode)) new Thread(() -> installApp(t)).start();
+            else new Thread(() -> castText(t, mode)).start();
         }
     }
 
-    /** "now" for "Play on TV", "queue" for "Add to TV queue". */
+    /** "now" for "Play on TV", "queue" for "Add to TV queue", "app" for "Add to TV home screen". */
     private String mode() {
         try {
             ActivityInfo ai = getPackageManager().getActivityInfo(getComponentName(), PackageManager.GET_META_DATA);
@@ -98,6 +99,23 @@ public class ShareActivity extends Activity {
                 done(web ? "Opening on your TV" : "queue".equals(mode) ? "Added to the TV queue" : "Playing on your TV", true);
             } else {
                 done(r.optString("error", "The TV couldn't play that"), false);
+            }
+        } catch (Exception e) {
+            done("Can't reach your TV. Is it on?", false);
+        }
+    }
+
+    /** "Add to TV home screen": the Pi adds the site as an app (a PWA when it has a manifest). */
+    private void installApp(String text) {
+        try {
+            JSONObject r = Api.post(this, "/api/apps/install", new JSONObject().put("url", firstLink(text).isEmpty() ? text.trim() : firstLink(text)));
+            if (r.optBoolean("ok")) {
+                JSONObject app = r.optJSONObject("app");
+                String name = app == null ? "It" : app.optString("name", "It");
+                done("pwa".equals(r.optString("kind")) ? getString(R.string.share_app_done_pwa, name)
+                        : getString(R.string.share_app_done_bookmark, name), true);
+            } else {
+                done(r.optString("error", getString(R.string.share_app_failed)), false);
             }
         } catch (Exception e) {
             done("Can't reach your TV. Is it on?", false);
@@ -226,7 +244,9 @@ public class ShareActivity extends Activity {
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(14), 0, 0, 0);
         title = new TextView(this);
-        title.setText("queue".equals(mode()) ? "Adding to your TV queue…" : "Sending to your TV…");
+        String m = mode();
+        title.setText("app".equals(m) ? getString(R.string.share_app_busy)
+                : "queue".equals(m) ? "Adding to your TV queue…" : "Sending to your TV…");
         title.setTextColor(Color.parseColor("#eef3f8"));
         title.setTextSize(16.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));

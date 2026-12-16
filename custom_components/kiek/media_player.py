@@ -232,12 +232,14 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         if media_content_id and media_source.is_media_source_id(media_content_id):
             return await media_source.async_browse_media(self.hass, media_content_id, content_filter=_media_filter)
         if media_content_id == APPS_ID:
+            await self.coordinator.async_refresh_apps()
             return BrowseMedia(
                 media_class=MediaClass.DIRECTORY, media_content_id=APPS_ID, media_content_type="apps",
                 title="Apps", can_play=False, can_expand=True, children_media_class=MediaClass.APP,
                 children=[
                     BrowseMedia(media_class=MediaClass.APP, media_content_id=f"{APPS_ID}/{quote(a['name'])}",
-                                media_content_type="app", title=a["name"], can_play=True, can_expand=False)
+                                media_content_type="app", title=a["name"], can_play=True, can_expand=False,
+                                thumbnail=self.client.base + a["icon"] if str(a.get("icon", "")).startswith("/") else None)
                     for a in self.coordinator.apps
                 ],
             )

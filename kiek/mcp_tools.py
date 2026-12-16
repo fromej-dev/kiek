@@ -5,6 +5,7 @@ connect to it directly; Claude Desktop connects through kiek_mcp_bridge.py.
 """
 import json
 
+import apps
 import core
 
 PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
@@ -51,10 +52,19 @@ TOOLS = [
                     "For Netflix and other websites use press_key up/down instead.",
      "inputSchema": _obj({"level": {"type": "number"}, "change": {"type": "number"}})},
     {"name": "list_apps",
-     "description": "The apps (streaming sites) on the TV home screen.",
+     "description": "The apps (streaming sites and web apps) on the TV home screen. "
+                    "installed=true marks apps the user added, which remove_app can remove.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "open_app",
      "description": "Open an app from the home screen on the TV, by name (e.g. Netflix, YouTube).",
+     "inputSchema": _obj({"name": {"type": "string"}}, ["name"])},
+    {"name": "install_app",
+     "description": "Add a website to the TV home screen as an app. If the site is a PWA (has a web app manifest) "
+                    "its name, icon and colours are used; otherwise it becomes a bookmark with the site's icon. "
+                    "current=true adds the site that is open on the TV right now.",
+     "inputSchema": _obj({"url": {"type": "string"}, "current": {"type": "boolean", "default": False}})},
+    {"name": "remove_app",
+     "description": "Remove an app the user added from the TV home screen (built-in apps can't be removed).",
      "inputSchema": _obj({"name": {"type": "string"}}, ["name"])},
     {"name": "open_website",
      "description": "Open any web page full screen in the TV browser (e.g. https://www.netflix.com/search?q=dark).",
@@ -128,7 +138,20 @@ def call_tool(name, a):
             raise ValueError("Give level or change")
         return f"Volume is now {round(core.mpv.get('volume') or 0)}"
     if name == "list_apps":
-        return [{"name": x["name"], "url": x["url"]} for x in core.load_apps()]
+        return [dict({"name": x["name"], "url": x["url"]}, **({"installed": True, "kind": x.get("kind")}
+                                                           if x.get("installed") else {})) for x in core.load_apps()]
+    if name == "install_app":
+        if a.get("current"):
+            url = core.tv.current_url()
+            if not url or url.startswith(core.HOME_URL):
+                raise ValueError("There's no website open on the TV")
+        else:
+            url = a.get("url") or ""
+        app = apps.install(url)
+        how = "as a web app (PWA)" if app["kind"] == "pwa" else "as a bookmark (the site has no web app manifest)"
+        return f"Added {app['name']} to the TV home screen {how}. It opens {app['url']}."
+    if name == "remove_app":
+        return f"Removed {apps.remove(a['name'])['name']} from the TV home screen"
     if name == "open_app":
         core.open_app(a["name"])
         return f"Opened {a['name']} on the TV"

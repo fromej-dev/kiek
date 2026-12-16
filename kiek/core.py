@@ -96,8 +96,9 @@ def thumb_for(url):
 
 
 def wants_browser(url):
+    import apps  # web apps you added count as browser sites too
     host = (urlparse(url).hostname or "").lower()
-    return any(host == h or host.endswith("." + h) for h in BROWSER_HOSTS)
+    return any(host == h or host.endswith("." + h) for h in [*BROWSER_HOSTS, *apps.browser_hosts()])
 
 
 # ---------------------------------------------------------------- browser / TV screen
@@ -363,12 +364,9 @@ history = History()
 
 
 def load_apps():
-    for f in (DATA_DIR / "apps.json", STATIC / "apps.json"):
-        try:
-            return json.loads(f.read_text())
-        except Exception:
-            continue
-    return []
+    """Built-in apps plus the ones you added (see apps.py)."""
+    import apps
+    return apps.all_apps()
 
 
 # ---------------------------------------------------------------- what's on screen
@@ -492,7 +490,7 @@ def play_history(index):
 def open_app(name):
     apps = load_apps()
     key = name.strip().lower()
-    app = next((a for a in apps if a["name"].lower() == key), None) or \
+    app = next((a for a in apps if a["name"].lower() == key or a.get("id") == key), None) or \
         next((a for a in apps if key in a["name"].lower()), None)
     if not app:
         raise ValueError(f"No app called {name!r}. Apps: " + ", ".join(a["name"] for a in apps))
