@@ -192,7 +192,8 @@ Updates come from **https://github.com/fromej-dev/kiek** by default. To use a fo
 - **Right away:** tap **Settings & updates → Check for updates** on the remote, or ask Claude to update Kiek.
 - **Safety net:** after an update the Pi checks that Kiek starts. If it doesn't, the Pi goes back to the previous version by itself and saves the error in `/var/lib/kiek/failed-update.log`.
 - If `install.sh` changed, the update runs it again, so new system packages are installed too.
-- Changes in `android/` make GitHub build a new APK. Install it over the old one from the app-latest release; your settings stay.
+- Changes in `android/` make GitHub build a new APK. Install it over the old one from the app-latest pre-release; your settings stay.
+- **Home Assistant versions:** bump `version` in `custom_components/kiek/manifest.json` and push. GitHub then publishes a release `v<version>`, and HACS offers it as an update.
 
 If you make the repository private, the Pi needs a read-only token in the URL (`https://<token>@github.com/fromej-dev/kiek.git`), and the APK link only works when you're signed in to GitHub.
 

@@ -36,7 +36,7 @@ jobs:
           gh release create app-latest Kiek.apk \
             --title "Kiek Android app (build ${{ github.run_number }})" \
             --notes "Open this page on your Android phone and tap Kiek.apk to install or update." \
-            --latest=false
+            --prerelease --latest=false
 
       - uses: actions/upload-artifact@v4
         with:
