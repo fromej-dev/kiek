@@ -61,7 +61,7 @@ The app is built by GitHub from the `android/` folder. The newest version is alw
 What you get:
 
 - **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
-- **Cast tab:** paste a link with one tap, search YouTube, send a photo, video or song from the phone, and manage what's up next.
+- **Cast tab:** paste a link with one tap, search YouTube and pick from the results (tap to play, or add it next or to the queue), send a photo, video or song from the phone, and manage what's up next.
 - **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again.
 - **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
@@ -83,7 +83,7 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 | Entity / action | What it does |
 |---|---|
 | `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
-| Media browser | Apps, recently played, and your Home Assistant media (local media, cameras, text-to-speech) |
+| Media browser | Apps, recently played, **Search YouTube** (Home Assistant 2025.2 or newer), and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
 | `kiek.youtube_search` | Plays the top YouTube result for a search |
@@ -183,7 +183,7 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If you set a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; play the top YouTube result for a search; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
 
@@ -292,6 +292,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `POST /api/home` | stop and show the home screen |
 | `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
+| `GET /api/youtube/search?query=…&limit=10`, `POST /api/youtube/search` | YouTube results without playing: `{"results": [{"id", "url", "title", "channel", "duration", "thumb", "live"}]}`. Play one with `/api/cast` |
 | `GET /api/info` | name, version and device id (no password needed) |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status; start an update check |

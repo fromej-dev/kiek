@@ -18,6 +18,10 @@ from homeassistant.components.media_player import (
     MediaType,
     async_process_play_media_url,
 )
+try:  # Home Assistant 2025.2+: search in the media browser and for voice assistants
+    from homeassistant.components.media_player import SearchMedia, SearchMediaQuery
+except ImportError:  # older Home Assistant: no search
+    SearchMedia = SearchMediaQuery = None
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_platform
@@ -44,8 +48,12 @@ SUPPORT = (
     | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.BROWSE_MEDIA
 )
+CAN_SEARCH = SearchMedia is not None and hasattr(MediaPlayerEntityFeature, "SEARCH_MEDIA")
+if CAN_SEARCH:
+    SUPPORT |= MediaPlayerEntityFeature.SEARCH_MEDIA
 APPS_ID = "kiek://apps"
 RECENT_ID = "kiek://recent"
+YOUTUBE_ID = "kiek://youtube"
 
 
 def _media_filter(item: BrowseMedia) -> bool:
@@ -241,6 +249,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
                     for a in self.coordinator.apps
                 ],
             )
+        if media_content_id == YOUTUBE_ID:
+            return self._youtube_folder([])
         if media_content_id == RECENT_ID:
             try:
                 items = await self.client.history()
@@ -263,6 +273,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             BrowseMedia(media_class=MediaClass.DIRECTORY, media_content_id=RECENT_ID, media_content_type="recent",
                         title="Recently played", can_play=False, can_expand=True),
         ]
+        if CAN_SEARCH:
+            children.append(self._youtube_folder(None))
         try:
             ha_media = await media_source.async_browse_media(self.hass, None, content_filter=_media_filter)
             if ha_media.children:
@@ -273,6 +285,30 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             media_class=MediaClass.DIRECTORY, media_content_id="kiek://root", media_content_type="",
             title="Kiek", can_play=False, can_expand=True, children=children,
         )
+
+    @staticmethod
+    def _youtube_folder(children: list[BrowseMedia] | None) -> BrowseMedia:
+        """The YouTube folder: the media browser shows a search box for it."""
+        kwargs = dict(media_class=MediaClass.DIRECTORY, media_content_id=YOUTUBE_ID, media_content_type="youtube",
+                      title="Search YouTube", can_play=False, can_expand=True, children=children,
+                      children_media_class=MediaClass.VIDEO)
+        try:
+            return BrowseMedia(**kwargs, can_search=True, search_media_classes=[MediaClass.VIDEO])
+        except TypeError:  # Home Assistant without search boxes in the media browser
+            return BrowseMedia(**kwargs)
+
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search YouTube; results play with play_media (the media id is the video link)."""
+        try:
+            results = await self.client.youtube_results(query.search_query, 10)
+        except KiekError as err:
+            raise HomeAssistantError(str(err)) from err
+        return SearchMedia(result=[
+            BrowseMedia(media_class=MediaClass.VIDEO, media_content_id=r["url"], media_content_type=MediaType.VIDEO,
+                        title=" - ".join(x for x in (r.get("title"), r.get("channel")) if x) or r["url"],
+                        can_play=True, can_expand=False, thumbnail=r.get("thumb"))
+            for r in results
+        ])
 
     # ------------------------------------------------------------ extra actions
     async def async_youtube_search(self, query: str, enqueue: str = "play") -> None:

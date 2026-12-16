@@ -21,12 +21,12 @@ class KiekClient:
         self.base = f"http://{host}:{port}"
         self._token = token or ""
 
-    async def _request(self, method: str, path: str, payload: dict | None = None) -> Any:
+    async def _request(self, method: str, path: str, payload: dict | None = None, timeout: float = 12) -> Any:
         headers = {"X-Kiek-Token": self._token} if self._token else {}
         try:
             async with self._session.request(
                 method, self.base + path, json=payload, headers=headers,
-                timeout=aiohttp.ClientTimeout(total=12),
+                timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
                 if resp.status == 401:
                     raise KiekAuthError("Wrong password")
@@ -71,6 +71,11 @@ class KiekClient:
 
     async def youtube(self, query: str, mode: str = "now") -> dict:
         return await self._request("POST", "/api/youtube", {"query": query, "mode": mode})
+
+    async def youtube_results(self, query: str, limit: int = 10) -> list[dict]:
+        """YouTube search results without playing anything (yt-dlp on the Pi can take a while)."""
+        data = await self._request("POST", "/api/youtube/search", {"query": query, "limit": limit}, timeout=40)
+        return data.get("results", [])
 
     async def play_history(self, index: int) -> dict:
         return await self._request("POST", "/api/history/play", {"index": index})

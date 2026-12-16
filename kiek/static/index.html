@@ -153,7 +153,11 @@
   .item.cur .t { color:var(--accent); }
   .item .x { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; color:var(--faint); }
   .item .x:active { background:var(--card2); }
-  .item.tap:active { opacity:.7; }
+  .item.tap:active, .item .tap:active { opacity:.7; }
+  #ytResults:empty { display:none; }
+  #ytResults { margin-top:10px; }
+  .item .acts { display:flex; gap:2px; flex:none; }
+  .yt-more { width:100%; margin-top:6px; height:42px; border-radius:12px; color:var(--dim); font-weight:600; }
   .empty { color:var(--faint); text-align:center; padding:18px 8px; font-size:14px; }
 
   /* ---------- library */
@@ -344,9 +348,10 @@
     <h2>Search YouTube</h2>
     <div class="card">
       <div class="field">
-        <input id="yt" placeholder="Try “lofi beats” or “news today”" autocomplete="off" enterkeyhint="search" onkeydown="if(event.key==='Enter')ytSearch()">
-        <button class="fbtn go" onclick="ytSearch()" aria-label="Search and play"><svg class="i"><use href="#i-search"/></svg></button>
+        <input id="yt" placeholder="Try “lofi beats” or “news today”" autocomplete="off" enterkeyhint="search" onkeydown="if(event.key==='Enter')ytSearch()" oninput="if(!this.value.trim())$('ytResults').innerHTML=''">
+        <button class="fbtn go" onclick="ytSearch()" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
       </div>
+      <div class="list" id="ytResults"></div>
     </div>
 
     <h2>From this phone</h2>
@@ -507,11 +512,53 @@ async function castUrl(mode) {
     setTimeout(refresh, 500);
   }
 }
+// Search (Enter or the button) shows a result list: tap a row to play it now, or use its
+// Next / Queue buttons. If the list can't load, "Play top result" falls back to the old path.
+let ytSeq = 0;
 async function ytSearch() {
   const q = $('yt').value.trim(); if (!q) return $('yt').focus();
-  buzz('confirm'); $('yt').blur();
+  buzz(); $('yt').blur();
+  const box = $('ytResults'), seq = ++ytSeq;
+  box.innerHTML = '<div class="empty">Searching YouTube…</div>';
+  let j;
+  try { j = await (await fetch('/api/youtube/search?limit=10&query=' + encodeURIComponent(q), { headers: hdr() })).json(); }
+  catch (e) { j = { ok: false, error: 'Can’t reach your TV' }; }
+  if (seq !== ytSeq) return;
+  box.innerHTML = '';
+  const top = document.createElement('button'); top.className = 'yt-more';
+  top.textContent = 'Play top result'; top.onclick = () => ytPlayTop(q);
+  if (!j.ok || !(j.results || []).length) {
+    const e = document.createElement('div'); e.className = 'empty';
+    e.textContent = j.ok ? 'Nothing found for “' + q + '”' : (j.error || 'Couldn’t load results');
+    box.append(e); if (!j.ok) box.append(top); return;
+  }
+  for (const r of j.results) {
+    const row = document.createElement('div'); row.className = 'item';
+    row.innerHTML = `<div class="thumb tap">${icon('movie')}</div><div class="txt tap"><div class="t"></div><div class="s"></div></div>`
+      + `<div class="acts"><button class="x" aria-label="Play next">${icon('next')}</button><button class="x" aria-label="Add to queue">${icon('plus')}</button></div>`;
+    if (r.thumb) {
+      const im = new Image(); im.alt = ''; im.onload = () => { const t = row.querySelector('.thumb'); t.innerHTML = ''; t.style.backgroundImage = `url("${r.thumb}")`; }; im.src = r.thumb;
+    }
+    row.querySelector('.t').textContent = r.title;
+    row.querySelector('.s').textContent = [r.channel, r.live ? 'Live' : r.duration ? fmt(r.duration) : ''].filter(Boolean).join(' · ');
+    row.querySelector('.thumb').onclick = row.querySelector('.txt').onclick = () => ytPlay(r, 'now');
+    const [nx, qu] = row.querySelectorAll('.acts .x');
+    nx.onclick = () => ytPlay(r, 'next'); qu.onclick = () => ytPlay(r, 'queue');
+    box.append(row);
+  }
+}
+async function ytPlay(r, mode) {
+  buzz('confirm');
+  const j = await post('/api/cast', { url: r.url, mode });
+  if (!j.ok) return;
+  toast(mode === 'now' ? 'Playing on your TV' : mode === 'next' ? 'Plays next' : 'Added to the queue');
+  if (mode === 'now') setTimeout(() => showTab('remote'), 400);
+  setTimeout(refresh, 500);
+}
+async function ytPlayTop(q) {
+  buzz('confirm');
   const j = await post('/api/youtube', { query: q });
-  if (j.ok) { $('yt').value = ''; toast('Finding “' + q + '”…'); setTimeout(() => showTab('remote'), 400); setTimeout(refresh, 800); }
+  if (j.ok) { toast('Finding “' + q + '”…'); setTimeout(() => showTab('remote'), 400); setTimeout(refresh, 800); }
 }
 function upload(input) {
   const f = input.files[0]; if (!f) return;
