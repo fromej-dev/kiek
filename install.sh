@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Local.Cast installer for Raspberry Pi 4 (Raspberry Pi OS Lite, 64-bit). Safe to run again.
+# Kiek installer for Raspberry Pi 4 (Raspberry Pi OS Lite, 64-bit). Safe to run again.
 #
 #   sudo ./install.sh
 #   sudo HDMI_PORT=1 ./install.sh                     TV on the second HDMI port
-#   sudo LOCALCAST_REPO=https://github.com/you/localcast.git ./install.sh   enable updates
+#   sudo KIEK_REPO=https://github.com/you/kiek.git ./install.sh   enable updates
 #   sudo SKIP_TV_BROWSER=1 ./install.sh               no home screen / Netflix (player only)
 set -euo pipefail
 
@@ -11,21 +11,21 @@ if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
 FROM_UPDATE=0; [[ "${1:-}" == "--from-update" ]] && FROM_UPDATE=1
 
 # Settings: values given now win, then saved ones, then defaults.
-E_HDMI="${HDMI_PORT:-}"; E_PORT="${LOCALCAST_PORT:-}"; E_REPO="${LOCALCAST_REPO:-}"
-E_AUTO="${LOCALCAST_AUTO_UPDATE:-}"; E_TOKEN="${LOCALCAST_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
-[[ -f /etc/default/localcast ]] && . /etc/default/localcast
-RUN_USER="${SUDO_USER:-${LOCALCAST_USER:-pi}}"
+E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
+E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
+[[ -f /etc/default/kiek ]] && . /etc/default/kiek
+RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
 HDMI_PORT="${E_HDMI:-${HDMI_PORT:-0}}"
-PORT="${E_PORT:-${LOCALCAST_PORT:-8080}}"
-REPO="${E_REPO:-${LOCALCAST_REPO:-}}"
-AUTO_UPDATE="${E_AUTO:-${LOCALCAST_AUTO_UPDATE:-1}}"
-TOKEN="${E_TOKEN:-${LOCALCAST_TOKEN:-}}"
+PORT="${E_PORT:-${KIEK_PORT:-8080}}"
+REPO="${E_REPO:-${KIEK_REPO:-}}"
+AUTO_UPDATE="${E_AUTO:-${KIEK_AUTO_UPDATE:-1}}"
+TOKEN="${E_TOKEN:-${KIEK_TOKEN:-}}"
 SKIP_TV="${E_SKIPTV:-${SKIP_TV_BROWSER:-0}}"
-MAX_HEIGHT="${LOCALCAST_MAX_HEIGHT:-1080}"
+MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
-REPO_DIR=/opt/localcast-src
+REPO_DIR=/opt/kiek-src
 
 echo "==> Installing packages"
 apt-get update
@@ -73,22 +73,22 @@ if [[ "$SKIP_TV" != "1" ]]; then
   # seatd lets the kiosk use the screen and input without a desktop login
   mkdir -p /etc/systemd/system/seatd.service.d
   printf '[Service]\nExecStart=\nExecStart=%s -g video\n' "$(command -v seatd)" \
-    >/etc/systemd/system/seatd.service.d/localcast.conf
+    >/etc/systemd/system/seatd.service.d/kiek.conf
   systemctl daemon-reload
   systemctl enable --now seatd
 
   # Virtual mouse/keyboard for the phone touchpad and remote keys
-  echo uinput >/etc/modules-load.d/localcast-uinput.conf
+  echo uinput >/etc/modules-load.d/kiek-uinput.conf
   modprobe uinput || true
   echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' \
-    >/etc/udev/rules.d/60-localcast-uinput.rules
+    >/etc/udev/rules.d/60-kiek-uinput.rules
   udevadm control --reload-rules && udevadm trigger --name-match=uinput || true
 fi
 
 # Default sound output = the TV (used by the browser; mpv picks the device itself)
-if [[ ! -f /etc/asound.conf ]] || grep -q "Local.Cast" /etc/asound.conf; then
+if [[ ! -f /etc/asound.conf ]] || grep -q "Kiek" /etc/asound.conf; then
   cat >/etc/asound.conf <<EOF
-# Local.Cast: default sound output = TV (HDMI $HDMI_PORT)
+# Kiek: default sound output = TV (HDMI $HDMI_PORT)
 pcm.!default { type plug; slave.pcm "hdmi:CARD=vc4hdmi${HDMI_PORT},DEV=0" }
 ctl.!default { type hw; card vc4hdmi${HDMI_PORT} }
 EOF
@@ -101,7 +101,7 @@ APP_SRC="$SRC"
 if [[ -z "$REPO" && -d "$SRC/.git" ]]; then
   REPO="$(git -C "$SRC" remote get-url origin 2>/dev/null || true)"
 fi
-if [[ -n "$REPO" && "${LOCALCAST_REPO_SKIP:-0}" != "1" ]]; then
+if [[ -n "$REPO" && "${KIEK_REPO_SKIP:-0}" != "1" ]]; then
   echo "==> Setting up over-the-air updates from $REPO"
   if [[ -d "$REPO_DIR/.git" ]]; then
     git -C "$REPO_DIR" remote set-url origin "$REPO"
@@ -114,51 +114,51 @@ fi
 [[ -d "$REPO_DIR/.git" ]] && APP_SRC="$REPO_DIR"
 
 if [[ $FROM_UPDATE -eq 0 ]]; then
-  echo "==> Copying Local.Cast to /opt/localcast"
-  mkdir -p /opt/localcast
-  rsync -a --delete --exclude __pycache__ "$APP_SRC/localcast/" /opt/localcast/
+  echo "==> Copying Kiek to /opt/kiek"
+  mkdir -p /opt/kiek
+  rsync -a --delete --exclude __pycache__ "$APP_SRC/kiek/" /opt/kiek/
   if [[ -d "$APP_SRC/.git" ]]; then
-    git -C "$APP_SRC" log -1 --format='%h · %s · %cs' >/opt/localcast/VERSION
+    git -C "$APP_SRC" log -1 --format='%h · %s · %cs' >/opt/kiek/VERSION
   else
-    echo "installed $(date +%F)" >/opt/localcast/VERSION
+    echo "installed $(date +%F)" >/opt/kiek/VERSION
   fi
 fi
-[[ $FROM_UPDATE -eq 0 ]] && install -m 755 "$APP_SRC/update.sh" /usr/local/sbin/localcast-update
+[[ $FROM_UPDATE -eq 0 ]] && install -m 755 "$APP_SRC/update.sh" /usr/local/sbin/kiek-update
 
 echo "==> Giving $RUN_USER access to screen, video decoder, audio and input"
 usermod -aG video,render,audio,input "$RUN_USER"
-install -d -m 775 -o root -g "$RUN_USER" /var/lib/localcast
+install -d -m 775 -o root -g "$RUN_USER" /var/lib/kiek
 
-echo "==> Saving settings to /etc/default/localcast"
-cat >/etc/default/localcast <<EOF
-# Local.Cast settings. After changing: sudo systemctl restart localcast
-LOCALCAST_USER=$RUN_USER
-LOCALCAST_PORT=$PORT
-LOCALCAST_MAX_HEIGHT=$MAX_HEIGHT
+echo "==> Saving settings to /etc/default/kiek"
+cat >/etc/default/kiek <<EOF
+# Kiek settings. After changing: sudo systemctl restart kiek
+KIEK_USER=$RUN_USER
+KIEK_PORT=$PORT
+KIEK_MAX_HEIGHT=$MAX_HEIGHT
 HDMI_PORT=$HDMI_PORT
-LOCALCAST_MPV_EXTRA="--audio-device=alsa/hdmi:CARD=vc4hdmi${HDMI_PORT},DEV=0"
-LOCALCAST_TV_UI=$([[ "$SKIP_TV" == "1" ]] && echo 0 || echo 1)
-LOCALCAST_TOKEN=$TOKEN
-LOCALCAST_REPO=$REPO
-LOCALCAST_AUTO_UPDATE=$AUTO_UPDATE
+KIEK_MPV_EXTRA="--audio-device=alsa/hdmi:CARD=vc4hdmi${HDMI_PORT},DEV=0"
+KIEK_TV_UI=$([[ "$SKIP_TV" == "1" ]] && echo 0 || echo 1)
+KIEK_TOKEN=$TOKEN
+KIEK_REPO=$REPO
+KIEK_AUTO_UPDATE=$AUTO_UPDATE
 EOF
-chmod 640 /etc/default/localcast
-chgrp "$RUN_USER" /etc/default/localcast
+chmod 640 /etc/default/kiek
+chgrp "$RUN_USER" /etc/default/kiek
 
 echo "==> Creating the services"
-cat >/etc/systemd/system/localcast.service <<EOF
+cat >/etc/systemd/system/kiek.service <<EOF
 [Unit]
-Description=Local.Cast
+Description=Kiek
 After=network-online.target sound.target seatd.service
 Wants=network-online.target
 
 [Service]
 User=$RUN_USER
 Environment=HOME=$RUN_HOME
-EnvironmentFile=/etc/default/localcast
+EnvironmentFile=/etc/default/kiek
 # Keep yt-dlp current on every start (YouTube changes often). Failure is ignored.
 ExecStartPre=+-/usr/local/bin/yt-dlp -U
-ExecStart=/usr/bin/python3 /opt/localcast/server.py
+ExecStart=/usr/bin/python3 /opt/kiek/server.py
 KillMode=control-group
 Restart=always
 RestartSec=3
@@ -167,31 +167,31 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
-cat >/etc/systemd/system/localcast-update.service <<EOF
+cat >/etc/systemd/system/kiek-update.service <<EOF
 [Unit]
-Description=Local.Cast over-the-air update
+Description=Kiek over-the-air update
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/localcast-update
+ExecStart=/usr/local/sbin/kiek-update
 EOF
 
-cat >/etc/systemd/system/localcast-update.path <<EOF
+cat >/etc/systemd/system/kiek-update.path <<EOF
 [Unit]
-Description=Run a Local.Cast update when the remote or Claude asks for one
+Description=Run a Kiek update when the remote or Claude asks for one
 
 [Path]
-PathModified=/var/lib/localcast/update-request
-Unit=localcast-update.service
+PathModified=/var/lib/kiek/update-request
+Unit=kiek-update.service
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-cat >/etc/systemd/system/localcast-update.timer <<EOF
+cat >/etc/systemd/system/kiek-update.timer <<EOF
 [Unit]
-Description=Nightly Local.Cast update check
+Description=Nightly Kiek update check
 
 [Timer]
 OnCalendar=*-*-* 04:17
@@ -202,29 +202,36 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-cat >/etc/avahi/services/localcast.service <<EOF
+cat >/etc/avahi/services/kiek.service <<EOF
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <service-group>
-  <name>Local.Cast</name>
-  <service><type>_localcast._tcp</type><port>$PORT</port><txt-record>path=/</txt-record></service>
+  <name>Kiek</name>
+  <service><type>_kiek._tcp</type><port>$PORT</port><txt-record>path=/</txt-record></service>
   <service><type>_http._tcp</type><port>$PORT</port></service>
 </service-group>
 EOF
+
+# Friendly network name: http://kiek.local:8080 (only if the Pi still has its default name)
+if [[ "$(hostname)" == "raspberrypi" ]]; then
+  echo "==> Naming this Pi 'kiek' on the network"
+  hostnamectl set-hostname kiek
+  sed -i 's/\braspberrypi\b/kiek/g' /etc/hosts
+fi
 
 # Hide the console text and blinking cursor behind the TV screen
 if [[ -f /boot/firmware/cmdline.txt ]] && ! grep -q "vt.global_cursor_default=0" /boot/firmware/cmdline.txt; then
   sed -i 's/$/ consoleblank=0 vt.global_cursor_default=0 quiet loglevel=3/' /boot/firmware/cmdline.txt
 fi
 if [[ "$(systemctl get-default)" == "graphical.target" ]]; then
-  echo "==> Desktop detected: switching to console boot so Local.Cast can use the screen"
+  echo "==> Desktop detected: switching to console boot so Kiek can use the screen"
   systemctl set-default multi-user.target
 fi
 
 systemctl daemon-reload
-systemctl enable localcast.service localcast-update.path
-if [[ "$AUTO_UPDATE" == "1" ]]; then systemctl enable --now localcast-update.timer; else systemctl disable --now localcast-update.timer 2>/dev/null || true; fi
-systemctl start localcast-update.path
+systemctl enable kiek.service kiek-update.path
+if [[ "$AUTO_UPDATE" == "1" ]]; then systemctl enable --now kiek-update.timer; else systemctl disable --now kiek-update.timer 2>/dev/null || true; fi
+systemctl start kiek-update.path
 systemctl restart avahi-daemon
 
 [[ $FROM_UPDATE -eq 1 ]] && exit 0
@@ -232,5 +239,5 @@ IP="$(hostname -I | awk '{print $1}')"
 echo
 echo "Done! Reboot once:  sudo reboot"
 echo "Then open on your phone:  http://$IP:$PORT   (or http://$(hostname).local:$PORT)"
-[[ -z "$REPO" ]] && echo "Updates are off. To turn them on, re-run with LOCALCAST_REPO=<your git repo url>."
+[[ -z "$REPO" ]] && echo "Updates are off. To turn them on, re-run with KIEK_REPO=<your git repo url>."
 exit 0

@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Kiek - turns a Raspberry Pi into a small smart TV you control from your phone.
+
+- /        phone remote page
+- /tv      the TV home screen (shown on the TV itself)
+- /api/*   the API used by the remote page, the TV page and the Android app
+- /mcp     an MCP server so Claude can control the TV
+Standard library only.
+"""
+import json
+import re
+import shutil
+import socket
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import core
+import mcp_tools
+from core import STATIC, TOKEN, UPLOAD_DIR
+
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/tv": ("tv.html", "text/html; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Kiek/1.1"
+
+    def log_message(self, fmt, *args):
+        if self.path.startswith(("/api/status", "/api/input", "/api/history")):
+            return
+        super().log_message(fmt, *args)
+
+    def _send(self, code, body=b"", ctype="application/json", headers=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        if body or code != 202:
+            self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1")
+
+    def _authorized(self):
+        if not TOKEN or self._local():
+            return True
+        q = parse_qs(urlparse(self.path).query)
+        auth = self.headers.get("Authorization", "")
+        return (self.headers.get("X-Kiek-Token") == TOKEN or q.get("token", [""])[0] == TOKEN
+                or auth == f"Bearer {TOKEN}")
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        ctype = self.headers.get("Content-Type", "")
+        if "json" in ctype:
+            return json.loads(raw or b"{}")
+        if "form" in ctype:
+            return {k: v[0] for k, v in parse_qs(raw.decode()).items()}
+        return {"text": raw.decode(errors="replace")}
+
+    # ------------------------------------------------------------ GET
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in STATIC_FILES:
+            name, ctype = STATIC_FILES[path]
+            f = STATIC / name
+            return self._send(200, f.read_bytes(), ctype) if f.exists() else self._send(404, "missing", "text/plain")
+        if path == "/apps.json":
+            return self._send(200, core.load_apps())
+        if path == "/mcp":
+            return self._send(405, {"error": "Use POST"}, headers={"Allow": "POST"})
+        if path == "/api/info":
+            return self._send(200, {"ok": True, "name": "Kiek", "version": core.version(),
+                                    "id": core.device_id(), "hostname": socket.gethostname(),
+                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
+        if not self._authorized():
+            return self._send(401, {"ok": False, "error": "bad token"})
+        if path == "/api/status":
+            return self._send(200, core.status())
+        if path == "/api/history":
+            return self._send(200, {"ok": True, "items": core.history.list()})
+        if path == "/api/update":
+            return self._send(200, dict(core.update_status(), ok=True))
+        self._send(404, {"ok": False, "error": "not found"})
+
+    # ------------------------------------------------------------ POST
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path == "/mcp":
+            return self._mcp()
+        if not self._authorized():
+            return self._send(401, {"ok": False, "error": "bad token"})
+        try:
+            if path == "/api/upload":
+                return self._upload()
+            data = self._body()
+            if path == "/api/cast":
+                url = core.extract_url(data.get("url") or data.get("text") or "")
+                if not url:
+                    return self._send(400, {"ok": False, "error": "No link found in what you sent"})
+                where = core.cast_link(url, data.get("mode", "now"))
+                return self._send(200, {"ok": True, "url": url, "screen": where})
+            if path == "/api/youtube":
+                q = str(data.get("query", "")).strip()
+                if not q:
+                    return self._send(400, {"ok": False, "error": "Type what to search for"})
+                core.youtube_search(q, data.get("mode", "now"))
+                return self._send(200, {"ok": True})
+            if path == "/api/control":
+                core.control(data.get("action"), data.get("value"))
+                return self._send(200, {"ok": True})
+            if path == "/api/browser":
+                if data.get("action") == "close":
+                    core.go_home()
+                    return self._send(200, {"ok": True})
+                url = core.extract_url(data.get("url") or "") or "https://www.netflix.com/browse"
+                core.open_site(url)
+                return self._send(200, {"ok": True, "url": url})
+            if path == "/api/app":
+                core.open_app(data.get("name", ""))
+                return self._send(200, {"ok": True})
+            if path == "/api/home":
+                core.go_home()
+                return self._send(200, {"ok": True})
+            if path == "/api/key":
+                core.tv_key(str(data.get("key", "")).lower())
+                return self._send(200, {"ok": True})
+            if path == "/api/history/play":
+                where = core.play_history(int(data.get("index", -1)))
+                return self._send(200, {"ok": True, "screen": where})
+            if path == "/api/input":
+                return self._input(data)
+            if path == "/api/update":
+                core.request_update()
+                return self._send(200, {"ok": True, "message": "Checking for updates. If there is one, Kiek restarts in about a minute."})
+        except (ConnectionError, FileNotFoundError, socket.timeout):
+            return self._send(503, {"ok": False, "error": "The player is still starting, try again in a moment"})
+        except OSError as e:
+            return self._send(500, {"ok": False, "error": f"Touchpad/keys not available on the Pi ({e.strerror})"})
+        except Exception as e:  # noqa: BLE001
+            return self._send(400, {"ok": False, "error": str(e)})
+        self._send(404, {"ok": False, "error": "not found"})
+
+    def _input(self, d):
+        if not core.tv.enabled:
+            return self._send(409, {"ok": False, "error": "The TV browser isn't installed"})
+        t, tv = d.get("type"), core.tv_input
+        if t == "move":
+            tv.move(d.get("dx", 0), d.get("dy", 0))
+        elif t == "click":
+            tv.click(d.get("button", "left"), bool(d.get("double")))
+        elif t == "scroll":
+            tv.scroll(d.get("dy", 0), d.get("dx", 0))
+        elif t == "key":
+            tv.key(d.get("key", ""))
+        elif t == "text":
+            skipped = tv.type(d.get("text", ""))
+            if skipped:
+                return self._send(200, {"ok": True, "warning": f"{skipped} character(s) could not be typed"})
+        else:
+            raise ValueError(f"unknown input type {t!r}")
+        return self._send(200, {"ok": True})
+
+    def _upload(self):
+        """Raw body upload: the file bytes are the request body."""
+        name = unquote(self.headers.get("X-Filename", "upload.bin"))
+        name = re.sub(r"[^\w.\- ]", "_", Path(name).name)[:120] or "upload.bin"
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return self._send(400, {"ok": False, "error": "empty upload"})
+        if length > shutil.disk_usage(UPLOAD_DIR).free - 500 * 1024 * 1024:
+            return self._send(507, {"ok": False, "error": "Not enough space on the Pi"})
+        dest = UPLOAD_DIR / f"{int(time.time())}_{name}"
+        remaining = length
+        with open(dest, "wb") as f:
+            while remaining > 0:
+                chunk = self.rfile.read(min(1 << 20, remaining))
+                if not chunk:
+                    break
+                f.write(chunk)
+                remaining -= len(chunk)
+        if remaining:
+            dest.unlink(missing_ok=True)
+            return self._send(400, {"ok": False, "error": "upload interrupted"})
+        core.play_file(dest, self.headers.get("X-Mode", "now"))
+        core.clean_uploads()
+        return self._send(200, {"ok": True, "file": name})
+
+    # ------------------------------------------------------------ MCP
+    def _mcp(self):
+        origin = self.headers.get("Origin")
+        if origin:  # block web pages from other sites (DNS rebinding)
+            host = urlparse(origin).hostname or ""
+            if host not in ("localhost", "127.0.0.1", (self.headers.get("Host") or "").split(":")[0]):
+                return self._send(403, {"error": "origin not allowed"})
+        if not self._authorized():
+            return self._send(401, {"error": "bad token"}, headers={"WWW-Authenticate": "Bearer"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            msg = json.loads(self.rfile.read(n) or b"null")
+        except ValueError:
+            return self._send(400, mcp_tools._error(None, -32700, "Parse error"))
+        if isinstance(msg, list):
+            out = [r for r in (mcp_tools.handle(m) for m in msg) if r is not None]
+        else:
+            out = mcp_tools.handle(msg)
+        if not out:
+            return self._send(202)
+        return self._send(200, out)
+
+
+def main():
+    core.start()
+    httpd = ThreadingHTTPServer(("0.0.0.0", core.PORT), Handler)
+    httpd.daemon_threads = True
+    print(f"Kiek listening on http://{core.lan_ip()}:{core.PORT}", flush=True)
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

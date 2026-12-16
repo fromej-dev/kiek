@@ -31,14 +31,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk LocalCast.apk
+          cp android/app/build/outputs/apk/release/app-release.apk Kiek.apk
           gh release delete app-latest --yes --cleanup-tag || true
-          gh release create app-latest LocalCast.apk \
-            --title "Local.Cast Android app (build ${{ github.run_number }})" \
-            --notes "Open this page on your Android phone and tap LocalCast.apk to install or update." \
+          gh release create app-latest Kiek.apk \
+            --title "Kiek Android app (build ${{ github.run_number }})" \
+            --notes "Open this page on your Android phone and tap Kiek.apk to install or update." \
             --latest=false
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LocalCast-apk
-          path: LocalCast.apk
+          name: Kiek-apk
+          path: Kiek.apk

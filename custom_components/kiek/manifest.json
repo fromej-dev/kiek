@@ -1,0 +1,13 @@
+{
+  "domain": "kiek",
+  "name": "Kiek",
+  "after_dependencies": ["media_source"],
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "1.2.0",
+  "zeroconf": ["_kiek._tcp.local."]
+}

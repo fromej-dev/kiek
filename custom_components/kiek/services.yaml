@@ -1,0 +1,57 @@
+youtube_search:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player
+  fields:
+    query:
+      required: true
+      example: "lofi hip hop"
+      selector:
+        text:
+    enqueue:
+      default: play
+      selector:
+        select:
+          options: [play, next, add]
+open_app:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player
+  fields:
+    app:
+      required: true
+      example: Netflix
+      selector:
+        text:
+open_url:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player
+  fields:
+    url:
+      required: true
+      example: "https://www.netflix.com/search?q=dark"
+      selector:
+        text:
+type_text:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player
+  fields:
+    text:
+      required: true
+      selector:
+        text:
+    enter:
+      default: false
+      selector:
+        boolean:
+go_home:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player

@@ -1,4 +1,6 @@
-# Local.Cast
+# Kiek
+
+*kiek* (Dutch, informal): to have a look.
 
 Turns a Raspberry Pi 4 into a small smart TV that you control from your Android phone, with no cloud involved.
 
@@ -14,7 +16,7 @@ Turns a Raspberry Pi 4 into a small smart TV that you control from your Android 
 
 ```
 Phone (app or browser) ─┐                 ┌─ TV home screen + Netflix (Chrome, full screen)
-Claude (MCP)          ──┼─► Pi: Local.Cast ┤
+Claude (MCP)          ──┼─► Pi: Kiek ┤
 Share menu            ──┘   port 8080      └─ Video player (mpv) on top while something plays
 ```
 
@@ -29,8 +31,8 @@ The home screen is always running on the TV. When you cast a video, the player a
 ## Install
 
 ```bash
-git clone https://github.com/<you>/localcast.git   # or unzip Local.Cast.zip
-cd localcast
+git clone https://github.com/<you>/kiek.git   # or unzip Kiek.zip
+cd kiek
 sudo ./install.sh
 sudo reboot
 ```
@@ -44,10 +46,10 @@ After the reboot the TV shows the home screen, with the remote's address and a Q
 
 ## The Android app
 
-The app is built by GitHub from the `android/` folder (see **Updates** below). Each new version appears on your repository's **app-latest** release page as `LocalCast.apk`. The remote page also links to it under **Settings & updates**.
+The app is built by GitHub from the `android/` folder (see **Updates** below). Each new version appears on your repository's **app-latest** release page as `Kiek.apk`. The remote page also links to it under **Settings & updates**.
 
-1. Open the release page on your phone and tap **LocalCast.apk**. Allow installing from your browser when Android asks.
-2. Open **Local.Cast**. It finds the TV on your Wi-Fi by itself. If it doesn't, type the address shown on the TV.
+1. Open the release page on your phone and tap **Kiek.apk**. Allow installing from your browser when Android asks.
+2. Open **Kiek**. It finds the TV on your Wi-Fi by itself. If it doesn't, type the address shown on the TV.
 
 What you get:
 
@@ -63,24 +65,24 @@ No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen*
 
 ## Home Assistant
 
-Local.Cast has a Home Assistant integration in `custom_components/localcast`.
+Kiek has a Home Assistant integration in `custom_components/kiek`.
 
-**Install (with HACS):** go to HACS → ⋮ → **Custom repositories**. Add your Local.Cast GitHub repository as type **Integration**, then install **Local.Cast** and restart Home Assistant. Home Assistant then finds the TV by itself: **Settings → Devices & services → "Local.Cast found" → Add**.
+**Install (with HACS):** go to HACS → ⋮ → **Custom repositories**. Add your Kiek GitHub repository as type **Integration**, then install **Kiek** and restart Home Assistant. Home Assistant then finds the TV by itself: **Settings → Devices & services → "Kiek found" → Add**.
 
-Without HACS, copy `custom_components/localcast` into Home Assistant's `config/custom_components/` folder and restart.
+Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom_components/` folder and restart.
 
 **What you get:**
 
 | Entity / action | What it does |
 |---|---|
-| `media_player.local_cast_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
+| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
 | Media browser | Apps, recently played, and your Home Assistant media (local media, cameras, text-to-speech) |
-| `remote.local_cast_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
+| `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
-| `localcast.youtube_search` | Plays the top YouTube result for a search |
-| `localcast.open_app` / `localcast.open_url` | Opens an app or any web page on the TV |
-| `localcast.type_text` | Types into the TV browser (e.g. a Netflix search box) |
-| `localcast.go_home` | Stops and shows the home screen |
+| `kiek.youtube_search` | Plays the top YouTube result for a search |
+| `kiek.open_app` / `kiek.open_url` | Opens an app or any web page on the TV |
+| `kiek.type_text` | Types into the TV browser (e.g. a Netflix search box) |
+| `kiek.go_home` | Stops and shows the home screen |
 
 **Ideas for automations:**
 
@@ -90,19 +92,19 @@ Without HACS, copy `custom_components/localcast` into Home Assistant's `config/c
   target: { area_id: living_room }
   data: { brightness_pct: 20 }
 - action: media_player.select_source
-  target: { entity_id: media_player.local_cast_tv }
+  target: { entity_id: media_player.kiek_tv }
   data: { source: Netflix }
 
 # Show the doorbell camera on the TV when someone rings
 - action: media_player.play_media
-  target: { entity_id: media_player.local_cast_tv }
+  target: { entity_id: media_player.kiek_tv }
   data:
     media_content_type: video
     media_content_id: media-source://camera/camera.doorbell
 
 # Morning news on the TV
-- action: localcast.youtube_search
-  target: { entity_id: media_player.local_cast_tv }
+- action: kiek.youtube_search
+  target: { entity_id: media_player.kiek_tv }
   data: { query: "NOS journaal" }
 ```
 
@@ -112,29 +114,29 @@ Without HACS, copy `custom_components/localcast` into Home Assistant's `config/c
 type: vertical-stack
 cards:
   - type: media-control
-    entity: media_player.local_cast_tv
+    entity: media_player.kiek_tv
   - type: grid
     columns: 3
     square: false
     cards:
-      - { type: button, icon: mdi:arrow-left, name: Back, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: back } } }
-      - { type: button, icon: mdi:chevron-up, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: up } } }
-      - { type: button, icon: mdi:home, name: Home, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: home } } }
-      - { type: button, icon: mdi:chevron-left, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: left } } }
-      - { type: button, icon: mdi:circle-medium, name: OK, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: ok } } }
-      - { type: button, icon: mdi:chevron-right, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: right } } }
-      - { type: button, icon: mdi:volume-minus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: volume_down } } }
-      - { type: button, icon: mdi:chevron-down, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: down } } }
-      - { type: button, icon: mdi:volume-plus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: volume_up } } }
+      - { type: button, icon: mdi:arrow-left, name: Back, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: back } } }
+      - { type: button, icon: mdi:chevron-up, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: up } } }
+      - { type: button, icon: mdi:home, name: Home, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: home } } }
+      - { type: button, icon: mdi:chevron-left, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: left } } }
+      - { type: button, icon: mdi:circle-medium, name: OK, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: ok } } }
+      - { type: button, icon: mdi:chevron-right, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: right } } }
+      - { type: button, icon: mdi:volume-minus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: volume_down } } }
+      - { type: button, icon: mdi:chevron-down, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: down } } }
+      - { type: button, icon: mdi:volume-plus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.kiek_tv_remote }, data: { command: volume_up } } }
 ```
 
-Replace `local_cast_tv` with your entity names, which you can find on the device page.
+Replace `kiek_tv` with your entity names, which you can find on the device page.
 
 Text-to-speech and camera streams are played by the Pi from Home Assistant's own address. They replace whatever is playing, and Home Assistant's internal URL must be reachable from the Pi.
 
 ## The TV home screen
 
-- **Apps** come from `/opt/localcast/static/apps.json`. To change them for good, copy that file to `~/.localcast/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
+- **Apps** come from `/opt/kiek/static/apps.json`. To change them for good, copy that file to `~/.kiek/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
 - **Recent** shows the last 30 things you played. Select one to play it again.
 - Use the arrows and OK on the remote. Home always comes back here and stops what's playing. Back leaves the player or goes back a page.
 
@@ -142,7 +144,7 @@ Text-to-speech and camera streams are played by the Pi from Home Assistant's own
 
 Netflix can't be "cast" like a YouTube video because of its copy protection (DRM). So the Pi runs Netflix's own website in **Google Chrome**, the same way a smart TV runs an app.
 
-- **Sign in once** with the remote's touchpad and **Type on the TV…** box, or with a USB keyboard plugged into the Pi. Chrome keeps you signed in. Local.Cast never stores your password.
+- **Sign in once** with the remote's touchpad and **Type on the TV…** box, or with a USB keyboard plugged into the Pi. Chrome keeps you signed in. Kiek never stores your password.
 - **Touchpad:** drag to move, tap to click, drag with two fingers to scroll, tap with two fingers to right-click. The buttons send Netflix's own keys: play/pause, 10 s back/forward, volume and full screen.
 - **Quality:** on Linux, Netflix plays at **up to 1080p**, never in 4K or HDR. The Pi 4 decodes it in software, so expect 720p–1080p. A Pi 5 is smoother.
 - Netflix doesn't guarantee its website works on a Raspberry Pi, so an update on their side could break this.
@@ -156,17 +158,17 @@ The Pi serves an MCP endpoint at `http://<pi-address>:8080/mcp`. It works with C
 **Claude Code:**
 
 ```bash
-claude mcp add --transport http localcast http://192.168.1.50:8080/mcp
+claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 ```
 
-**Claude Desktop:** copy `mcp/localcast_mcp_bridge.py` to your computer. Then add this to Claude Desktop's config file (Settings → Developer → Edit Config) and restart Claude Desktop:
+**Claude Desktop:** copy `mcp/kiek_mcp_bridge.py` to your computer. Then add this to Claude Desktop's config file (Settings → Developer → Edit Config) and restart Claude Desktop:
 
 ```json
 {
   "mcpServers": {
-    "localcast": {
+    "kiek": {
       "command": "python3",
-      "args": ["/path/to/localcast_mcp_bridge.py", "http://192.168.1.50:8080/mcp"]
+      "args": ["/path/to/kiek_mcp_bridge.py", "http://192.168.1.50:8080/mcp"]
     }
   }
 }
@@ -180,40 +182,40 @@ The Claude mobile app and claude.ai can't reach your home network, so this only 
 
 ## Updates (over the air)
 
-Local.Cast updates itself from a git repository. You (or Claude) change the code, push it, and the Pi picks it up.
+Kiek updates itself from a git repository. You (or Claude) change the code, push it, and the Pi picks it up.
 
 **Set up once:** put this folder in a GitHub repository. A public repo is easiest. Then install from a clone of it, or point an existing install at it:
 
 ```bash
-sudo LOCALCAST_REPO=https://github.com/<you>/localcast.git ./install.sh
+sudo KIEK_REPO=https://github.com/<you>/kiek.git ./install.sh
 ```
 
 **Then:**
 
 - **Automatically:** the Pi checks every night around 04:17.
-- **Right away:** tap **Settings & updates → Check for updates** on the remote, or ask Claude to update Local.Cast.
-- **Safety net:** after an update the Pi checks that Local.Cast starts. If it doesn't, the Pi goes back to the previous version by itself and saves the error in `/var/lib/localcast/failed-update.log`.
+- **Right away:** tap **Settings & updates → Check for updates** on the remote, or ask Claude to update Kiek.
+- **Safety net:** after an update the Pi checks that Kiek starts. If it doesn't, the Pi goes back to the previous version by itself and saves the error in `/var/lib/kiek/failed-update.log`.
 - If `install.sh` changed, the update runs it again, so new system packages are installed too.
 - Changes in `android/` make GitHub build a new APK. Install it over the old one from the app-latest release; your settings stay.
 
-Private repository? The Pi needs read access. Use a read-only token in the URL (`https://<token>@github.com/<you>/localcast.git`), and note that the APK link then only works when you're signed in to GitHub.
+Private repository? The Pi needs read access. Use a read-only token in the URL (`https://<token>@github.com/<you>/kiek.git`), and note that the APK link then only works when you're signed in to GitHub.
 
-To turn off the nightly check, set `LOCALCAST_AUTO_UPDATE=0` in `/etc/default/localcast`, then run `sudo ./install.sh` again.
+To turn off the nightly check, set `KIEK_AUTO_UPDATE=0` in `/etc/default/kiek`, then run `sudo ./install.sh` again.
 
 ## Settings
 
-All settings live in `/etc/default/localcast`. After changing one, run `sudo systemctl restart localcast`.
+All settings live in `/etc/default/kiek`. After changing one, run `sudo systemctl restart kiek`.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `LOCALCAST_PORT` | 8080 | Port for the remote, the app and MCP |
-| `LOCALCAST_MAX_HEIGHT` | 1080 | Highest video quality to fetch; 4K stutters on a Pi 4 |
-| `LOCALCAST_TOKEN` | (empty) | Optional password for the remote, the app and MCP |
-| `LOCALCAST_TV_UI` | 1 | 0 = player only, no home screen |
-| `LOCALCAST_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
-| `LOCALCAST_REPO` | (empty) | Where updates come from |
+| `KIEK_PORT` | 8080 | Port for the remote, the app and MCP |
+| `KIEK_MAX_HEIGHT` | 1080 | Highest video quality to fetch; 4K stutters on a Pi 4 |
+| `KIEK_TOKEN` | (empty) | Optional password for the remote, the app and MCP |
+| `KIEK_TV_UI` | 1 | 0 = player only, no home screen |
+| `KIEK_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
+| `KIEK_REPO` | (empty) | Where updates come from |
 
-**Password:** anyone on your Wi-Fi can use Local.Cast. To lock it, set `LOCALCAST_TOKEN=some-secret`. Then:
+**Password:** anyone on your Wi-Fi can use Kiek. To lock it, set `KIEK_TOKEN=some-secret`. Then:
 
 - In the browser, open the remote once as `http://<pi>:8080/?token=some-secret`.
 - In the app, enter the password under **Change TV**.
@@ -221,11 +223,11 @@ All settings live in `/etc/default/localcast`. After changing one, run `sudo sys
 
 ## Troubleshooting
 
-- **Logs:** `journalctl -u localcast -f` (updates: `journalctl -u localcast-update`)
-- **Black screen or no home screen:** check `systemctl status seatd localcast`. Try a reboot.
+- **Logs:** `journalctl -u kiek -f` (updates: `journalctl -u kiek-update`)
+- **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
-- **YouTube stopped working:** run `sudo systemctl restart localcast`. That also updates yt-dlp.
+- **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
 ## Files
@@ -233,14 +235,14 @@ All settings live in `/etc/default/localcast`. After changing one, run `sudo sys
 ```
 install.sh              installer (safe to re-run)
 update.sh               over-the-air updater (runs as root, with rollback)
-localcast/              the Pi app → /opt/localcast
+kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
   static/               remote page, TV home screen, apps.json
-mcp/localcast_mcp_bridge.py   Claude Desktop ↔ Pi bridge
-custom_components/localcast/  Home Assistant integration (HACS-ready, hacs.json)
+mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
+custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json)
 android/                Android app source (Java, no extra libraries)
 .github/workflows/android.yml builds the APK on GitHub
 ```
