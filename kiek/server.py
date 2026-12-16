@@ -32,7 +32,7 @@ STATIC_FILES = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Kiek/1.1"
+    server_version = "Kiek/1.2"
 
     def log_message(self, fmt, *args):
         if self.path.startswith(("/api/status", "/api/input", "/api/history")):
