@@ -65,8 +65,8 @@ What you get:
 
 - **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls, plus **Subtitles** and **Audio** choosers when the video has tracks to pick from. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
 - **Cast tab:** paste a link with one tap, search YouTube and pick from the results (tap to play, or add it next or to the queue), send a photo, video or song from the phone, and manage what's up next.
-- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again. Videos you stopped halfway show a progress bar and **Resume from 12:34**; **From start** plays them from the beginning.
-- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
+- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again. Videos you stopped halfway show a progress bar and **Resume from 12:34**; **From start** plays them from the beginning. **Add app** puts any website on the TV's home screen (see [Add your own apps](#add-your-own-apps-pwas)).
+- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing. **Add to TV home screen** turns the shared website into an app on the TV.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
 - **Haptics:** every button gives a small tap you can feel.
 - **Settings (gear icon):** the TV's address and version, a sleep timer, update checks, a link to the newest app, and **Change TV**.
@@ -150,8 +150,21 @@ Text-to-speech and camera streams are played by the Pi from Home Assistant's own
 ## The TV home screen
 
 - **Apps** come from `/opt/kiek/static/apps.json`. To change them for good, copy that file to `~/.kiek/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
+- **Apps you add** yourself (below) appear after the built-in ones, with their own icon and colour.
 - **Recent** shows the last 30 things you played. Select one to play it again. Videos longer than 3 minutes continue where you stopped them (a bar on the tile shows how far you got); casting the same link again resumes too.
 - Use the arrows and OK on the remote. Home always comes back here and stops what's playing. Back leaves the player or goes back a page.
+
+### Add your own apps (PWAs)
+
+Any website can go on the home screen, like "Add to home screen" on a phone:
+
+- **Remote page:** Library → **Add app**, then type or paste the address, or tap the **Add** button with the site's name to add the website that's open on the TV right now.
+- **Android:** share a link and pick **Add to TV home screen**.
+- **Claude:** "add squoosh.app to the TV".
+
+If the site is a web app (PWA, it has a web app manifest), Kiek uses the app's own name, start page, icon and colours. Other sites become a bookmark with the page title and the site's best icon. Added apps open full screen in the TV browser, and links to their site open there too (except YouTube, Vimeo and Twitch, which keep playing in the player). To remove one, long-press it in the Library tab, or tap **Edit**, then the ×. Built-in apps stay.
+
+Added apps are kept in `~/.kiek/installed-apps.json` and their icons in `~/.kiek/app-icons/`, so updates don't touch them. Home Assistant picks them up as sources within five minutes.
 
 ## Netflix
 
@@ -189,7 +202,7 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps and remove them; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
 
@@ -297,6 +310,7 @@ update.sh               over-the-air updater (runs as root, with rollback)
 kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
+  apps.py               the home screen's apps; adding websites/PWAs as apps
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
   cec.py                HDMI-CEC: TV on/off, switch input, the TV's own remote
@@ -318,6 +332,10 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "set_sub" \| "set_audio" \| "playindex" \| "remove" \| "clear", "value"}` |
 | `POST /api/key` | `{"key": "up" \| "down" \| "left" \| "right" \| "enter" \| "back" \| "home" \| "volup" \| "voldown" …}` |
 | `POST /api/app` | `{"name": "Netflix"}` |
+| `GET /apps.json` | built-in apps plus added ones (`"installed": true`, `"kind": "pwa" \| "bookmark"`, `"icon"`) |
+| `POST /api/apps/install` | `{"url"}` or `{"current": true}` (the site on the TV): adds it as an app; answers `{"kind": "pwa" \| "bookmark", "app"}` |
+| `POST /api/apps/remove`, `DELETE /api/apps/<id>` | `{"id"}` or `{"name"}`: removes an app you added |
+| `GET /app-icons/<file>` | icons of added apps (no password needed) |
 | `POST /api/browser` | `{"url"}` opens a website; `{"action": "close"}` goes home |
 | `POST /api/home` | stop and show the home screen |
 | `GET /api/history`, `POST /api/history/play` | recent items (with `pos`/`dur` when there's a resume point); `{"index", "from_start"}` replays one, resuming unless `from_start` |

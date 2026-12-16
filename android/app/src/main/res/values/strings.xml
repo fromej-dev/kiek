@@ -3,4 +3,9 @@
     <string name="app_name">Kiek</string>
     <string name="share_play">Play on TV</string>
     <string name="share_queue">Add to TV queue</string>
+    <string name="share_app">Add to TV home screen</string>
+    <string name="share_app_busy">Adding to your TV home screen…</string>
+    <string name="share_app_done_pwa">%1$s is now an app on your TV</string>
+    <string name="share_app_done_bookmark">%1$s is on your TV home screen</string>
+    <string name="share_app_failed">The TV couldn\'t add that site</string>
 </resources>

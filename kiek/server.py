@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import apps
 import core
 import mcp_tools
 from core import STATIC, TOKEN, UPLOAD_DIR
@@ -89,6 +90,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), ctype) if f.exists() else self._send(404, "missing", "text/plain")
         if path == "/apps.json":
             return self._send(200, core.load_apps())
+        if path.startswith("/app-icons/"):
+            found = apps.icon_file(path.rsplit("/", 1)[-1])
+            if not found:
+                return self._send(404, "missing", "text/plain")
+            return self._send(200, found[0].read_bytes(), found[1], {
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
         if path == "/mcp":
             return self._send(405, {"error": "Use POST"}, headers={"Allow": "POST"})
         if path == "/api/info":
@@ -154,6 +162,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/app":
                 core.open_app(data.get("name", ""))
                 return self._send(200, {"ok": True})
+            if path == "/api/apps/install":
+                return self._install_app(data)
+            if path == "/api/apps/remove":
+                gone = apps.remove(data.get("id") or data.get("name"))
+                return self._send(200, {"ok": True, "removed": gone["name"]})
             if path == "/api/home":
                 core.go_home()
                 return self._send(200, {"ok": True})
@@ -210,6 +223,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "cec": True, "power": c.query_power() or "unknown"})
         c.request(action)
         return self._send(200, {"ok": True, "cec": True, "power": "on" if action == "on" else "standby"})
+
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        if not self._authorized():
+            return self._send(401, {"ok": False, "error": "bad token"})
+        if path.startswith("/api/apps/"):
+            try:
+                gone = apps.remove(unquote(path[len("/api/apps/"):]))
+                return self._send(200, {"ok": True, "removed": gone["name"]})
+            except ValueError as e:
+                return self._send(404, {"ok": False, "error": str(e)})
+        self._send(404, {"ok": False, "error": "not found"})
+
+    def _install_app(self, data):
+        """Add a site to the home screen: a PWA when it has a manifest, else a bookmark."""
+        if data.get("current"):
+            url = core.tv.current_url()
+            if not url or url.startswith(core.HOME_URL):
+                return self._send(400, {"ok": False, "error": "There's no website open on the TV"})
+        else:
+            url = core.extract_url(data.get("url") or data.get("text") or "") or str(data.get("url") or "").strip()
+        app = apps.install(url)
+        return self._send(200, {"ok": True, "kind": app["kind"], "app": app})
 
     def _input(self, d):
         if not core.tv.enabled:
