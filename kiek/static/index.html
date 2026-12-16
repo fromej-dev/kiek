@@ -196,6 +196,7 @@
   .offline h3 { margin:8px 0 0; font-size:21px; }
   .offline p { color:var(--dim); margin:0 0 14px; max-width:300px; }
   .offline .btn { flex:none; width:220px; }
+  .offline .field { width:260px; margin-bottom:4px; }
   #toast { position:fixed; left:50%; bottom:calc(var(--tab-h) + var(--safe-b) + 14px); z-index:30; transform:translate(-50%, 20px); opacity:0;
     background:#e9eef3; color:#0b0f14; padding:11px 18px; border-radius:99px; font-weight:600; font-size:14px; transition:.25s; pointer-events:none; max-width:88vw; text-align:center; box-shadow:0 10px 30px rgba(0,0,0,.4); }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
@@ -388,6 +389,8 @@
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-refresh"/></svg></div><div class="grow"><div class="k">Version on the TV</div><div class="v" id="setVer">…</div><div class="k" id="setUpd" style="margin-top:4px"></div></div></div>
   <div class="rowline hide" id="apkRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Android app</div><div class="v" id="appVer">Get the latest version</div></div>
     <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg>Get</a></div>
+  <div class="rowline hide" id="openAppRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Have the Kiek app?</div><div class="v">Connect it to this TV</div></div>
+    <a class="pill" id="openApp" href="#" style="text-decoration:none">Open app</a></div>
   <div class="btnrow"><button class="btn primary" onclick="checkUpdate()"><svg class="i"><use href="#i-refresh"/></svg>Check for updates</button></div>
 </div>
 
@@ -409,13 +412,31 @@
   <button class="btn hide" id="offChange" style="margin-top:8px" onclick="Android.changeTv()">Choose another TV</button>
 </div>
 
+<div class="offline hide" id="locked">
+  <svg class="i"><use href="#i-tv"/></svg>
+  <h3>This TV needs a password</h3>
+  <p>Scan the QR code on the TV again, or type the password shown under the address on the TV.</p>
+  <form class="field" onsubmit="event.preventDefault(); unlock()">
+    <input id="lockTok" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password">
+    <button class="fbtn go" aria-label="Connect"><svg class="i"><use href="#i-play"/></svg></button>
+  </form>
+  <button class="btn hide" id="lockChange" style="margin-top:8px" onclick="Android.changeTv()">Choose another TV</button>
+</div>
+
 <div id="toast"></div>
 
 <script>
 // ------------------------------------------------------------------ basics
 const params = new URLSearchParams(location.search);
-if (params.get('token')) { try { localStorage.setItem('lc_token', params.get('token')); } catch (e) {} }
-let token = ''; try { token = localStorage.getItem('lc_token') || ''; } catch (e) {}
+// The TV's QR code links to http://<tv>/#token=...: the part after # never reaches the server or its logs.
+// ?token= is from older links and app versions. Either way: remember it, then tidy the address bar.
+const hashTok = new URLSearchParams(location.hash.slice(1)).get('token');
+let token = hashTok || params.get('token') || '';
+if (token) {
+  try { localStorage.setItem('lc_token', token); } catch (e) {}
+  params.delete('token');
+  try { history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '')); } catch (e) {}
+} else { try { token = localStorage.getItem('lc_token') || ''; } catch (e) {} }
 const $ = id => document.getElementById(id);
 const APP = typeof window.Android !== 'undefined';
 const hdr = (extra = {}) => Object.assign(token ? { 'X-Kiek-Token': token } : {}, extra);
@@ -446,6 +467,7 @@ function icon(name, extra) { return `<svg class="i" ${extra || ''}><use href="#i
 async function post(path, body, quiet) {
   try {
     const r = await fetch(path, { method: 'POST', headers: hdr({ 'Content-Type': 'application/json' }), body: JSON.stringify(body || {}) });
+    if (r.status === 401) { locked(); return { ok: false }; }
     const j = await r.json();
     if (!j.ok && !quiet) toast(j.error || 'Something went wrong', true);
     return j;
@@ -582,6 +604,12 @@ async function loadSettings() {
       $('apkLink').href = `https://github.com/${gh[1]}/${gh[2]}/releases/download/app-latest/Kiek.apk`;
       $('apkRow').classList.remove('hide');
       if (APP) try { $('appVer').textContent = 'This phone has ' + Android.appVersion(); } catch (e) {}
+    }
+    if (!APP && /Android/i.test(navigator.userAgent)) {  // hand the address and password to the app
+      const q = 'address=' + encodeURIComponent(location.origin) + (token ? '&token=' + encodeURIComponent(token) : '');
+      const fb = gh ? ';S.browser_fallback_url=' + encodeURIComponent($('apkLink').href) : '';
+      $('openApp').href = `intent://connect?${q}#Intent;scheme=kiek;package=nl.kiek.remote${fb};end`;
+      $('openAppRow').classList.remove('hide');
     }
   } catch (e) {}
 }
@@ -744,9 +772,9 @@ function render(s) {
 async function refresh() {
   try {
     const r = await fetch('/api/status', { headers: hdr() });
-    if (r.status === 401) { toast('Wrong password for this TV', true); return; }
+    if (r.status === 401) { locked(); return; }
     const s = await r.json();
-    fails = 0; $('offline').classList.add('hide');
+    fails = 0; $('offline').classList.add('hide'); $('locked').classList.add('hide');
     render(s);
   } catch (e) {
     if (++fails >= 3) { $('offline').classList.remove('hide'); $('offChange').classList.toggle('hide', !APP); }
@@ -754,6 +782,20 @@ async function refresh() {
   }
 }
 function retry() { buzz(); fails = 0; refresh(); }
+// 401: no password yet, or the TV got a new one
+function locked() {
+  if (APP && typeof Android.needPassword === 'function') { Android.needPassword(); return; }  // the app asks itself
+  if (!$('locked').classList.contains('hide')) return;
+  $('locked').classList.remove('hide'); $('lockChange').classList.toggle('hide', !APP);
+  if (token) toast('Wrong password for this TV', true);
+}
+function unlock() {
+  const t = $('lockTok').value.trim();
+  if (!t) { $('lockTok').focus(); return; }
+  buzz('confirm'); token = t;
+  try { localStorage.setItem('lc_token', t); } catch (e) {}
+  $('locked').classList.add('hide'); refresh();
+}
 
 loadApps(); refresh();
 try { const t = params.get('tab') || sessionStorage.getItem('lc_tab'); if (t && t !== 'remote' && $('tab-' + t)) showTab(t); } catch (e) {}

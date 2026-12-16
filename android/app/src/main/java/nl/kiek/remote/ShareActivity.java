@@ -107,6 +107,12 @@ public class ShareActivity extends Activity {
     private void upload(Uri uri, String mode) {
         File tmp = null;
         try {
+            // check the password first, so a big file isn't sent for nothing
+            JSONObject st = Api.get(this, "/api/status");
+            if (st.optBoolean("auth")) {
+                done(st.optString("error"), false);
+                return;
+            }
             String name = "shared-file";
             long size = -1;
             try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {

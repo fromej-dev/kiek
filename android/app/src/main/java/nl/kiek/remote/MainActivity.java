@@ -78,8 +78,41 @@ public class MainActivity extends Activity {
             });
         }
 
-        if (firstRun) showSetup(null);
-        else showRemote();
+        if (!openLink(getIntent())) {
+            if (firstRun) showSetup(null);
+            else showRemote();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openLink(intent);
+    }
+
+    /**
+     * kiek://connect?address=http://192.168.1.50:8080&token=abc, from the "Open app"
+     * button on the remote page in the phone's browser: connect to that TV with that password.
+     */
+    private boolean openLink(Intent in) {
+        Uri u = in == null ? null : in.getData();
+        if (u == null || !"kiek".equals(u.getScheme())) return false;
+        String address = u.getQueryParameter("address");
+        if (address == null || address.trim().isEmpty()) return false;
+        String token = u.getQueryParameter("token");
+        String url = SETUP + "#address=" + enc(address) + "&token=" + enc(token == null ? "" : token);
+        onRemote = false;
+        web.loadUrl(url);
+        return true;
+    }
+
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     // ------------------------------------------------------------ pages
@@ -138,14 +171,7 @@ public class MainActivity extends Activity {
 
     private void showSetup(String message) {
         onRemote = false;
-        String url = SETUP;
-        if (message != null) {
-            try {
-                url += "#msg=" + URLEncoder.encode(message, "UTF-8").replace("+", "%20");
-            } catch (Exception ignored) {
-            }
-        }
-        web.loadUrl(url);
+        web.loadUrl(message == null ? SETUP : SETUP + "#msg=" + enc(message));
     }
 
     private void js(String code) {
@@ -212,6 +238,14 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> showSetup(null));
         }
 
+        /** The remote page got "401": the TV has a (new) password. */
+        @JavascriptInterface
+        public void needPassword() {
+            runOnUiThread(() -> {
+                if (onRemote) showSetup("Your TV needs its password. It’s shown on the TV, under the address.");
+            });
+        }
+
         @JavascriptInterface
         public String savedAddress() {
             String b = Api.base(MainActivity.this);
@@ -244,7 +278,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void connect(String address, String token) {
+        public void connect(String address, String typedToken) {
+            // a pasted link from the TV's QR code carries the password: http://<tv>:8080/#token=...
+            String linkToken = Api.tokenIn(address);
+            String token = typedToken == null || typedToken.trim().isEmpty()
+                    ? (linkToken == null ? "" : linkToken) : typedToken.trim();
             String base = Api.normalize(address);
             String oldBase = Api.base(MainActivity.this), oldToken = Api.token(MainActivity.this);
             new Thread(() -> {
@@ -253,7 +291,9 @@ public class MainActivity extends Activity {
                 try {
                     java.net.HttpURLConnection con = Api.open(MainActivity.this, "/api/status", "GET");
                     int code = con.getResponseCode();
-                    if (code == 401) error = "Wrong password for this TV.";
+                    if (code == 401) error = token.isEmpty()
+                            ? "This TV needs a password. It’s shown on the TV, under the address. (Or scan the QR code on the TV with your camera and tap “Open app” in its settings.)"
+                            : "Wrong password for this TV. Check the one shown on the TV.";
                     else if (code != 200) error = "That doesn’t look like a Kiek TV.";
                     con.disconnect();
                 } catch (Exception e) {
@@ -265,7 +305,7 @@ public class MainActivity extends Activity {
                 } else {
                     if (oldBase != null) Api.save(MainActivity.this, oldBase, oldToken);
                     else Api.prefs(MainActivity.this).edit().remove("base").apply();
-                    js("lc.connectFailed(" + JSONObject.quote(error) + ")");
+                    js("lc.connectFailed(" + JSONObject.quote(error) + ", " + JSONObject.quote(base) + ")");
                 }
             }).start();
         }

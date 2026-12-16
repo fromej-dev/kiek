@@ -24,7 +24,11 @@ from tvinput import TvInput
 
 # ---------------------------------------------------------------- settings
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
-TOKEN = os.environ.get("KIEK_TOKEN", "")  # optional shared secret
+# Shared secret for the remote, the app, Home Assistant and MCP. The installer
+# generates one; "off" (or empty, on installs from before 1.3) turns it off.
+TOKEN = os.environ.get("KIEK_TOKEN", "").strip()
+if TOKEN.lower() in ("off", "none", "no", "0", "false"):
+    TOKEN = ""
 DATA_DIR = Path(os.environ.get("KIEK_DATA", str(Path.home() / ".kiek")))
 UPLOAD_DIR = DATA_DIR / "uploads"
 SOCK = os.environ.get("KIEK_SOCKET", "/tmp/kiek-mpv.sock")
