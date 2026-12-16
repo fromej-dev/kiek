@@ -379,3 +379,41 @@ def test_remote_with_wrong_token(client, remote, headers):
 def test_no_token_configured_allows_everyone(client, remote, monkeypatch):
     monkeypatch.setattr(server, "TOKEN", "")
     assert client.get("/api/status")[0] == 200
+
+
+def test_events_push_home_screen_apps(client):
+    """An app added from anywhere (here: straight into the store) reaches open pages live."""
+    import socket
+    import time
+
+    import apps
+
+    def events_until(sock, needle, timeout):
+        buf, end = b"", time.time() + timeout
+        while needle not in buf and time.time() < end:
+            sock.settimeout(max(0.1, end - time.time()))
+            try:
+                chunk = sock.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    port = int(client.base.rsplit(":", 1)[1])
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    try:
+        s.sendall(b"GET /api/events HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        first = events_until(s, b"event: apps", 5)
+        assert b"event: apps" in first            # sent on connect, so a page coming back catches up
+        before = apps.installed()
+        apps._save(before + [{"id": "test-app", "name": "Test App", "url": "https://example.com/",
+                              "color": "#123456", "kind": "bookmark"}])
+        try:
+            later = events_until(s, b"Test App", 5)
+            assert b"event: apps" in later and b"Test App" in later
+        finally:
+            apps._save(before)
+    finally:
+        s.close()

@@ -687,9 +687,13 @@ async function removeApp(a) {
   const j = await post('/api/apps/remove', { id: a.id });
   if (j.ok) { toast('Removed ' + a.name); loadApps(); }
 }
-async function loadApps() {
+let appsKey = '';
+async function loadApps(list) {
   try {
-    const apps = await (await fetch('/apps.json')).json();
+    const apps = list || await (await fetch('/apps.json')).json();
+    const key = JSON.stringify(apps);
+    if (key === appsKey) return;       // unchanged: keep the tiles (and edit mode) as they are
+    appsKey = key;
     const box = $('apps'); box.innerHTML = '';
     for (const a of apps) {
       const b = document.createElement('button'); b.className = 'app' + (a.installed ? ' mine' : '');
@@ -1063,6 +1067,7 @@ function connectLive() {
     try { render(JSON.parse(e.data)); } catch (err) {}
   });
   es.addEventListener('history', e => { try { loadRecent(false, JSON.parse(e.data).items || []); } catch (err) {} });
+  es.addEventListener('apps', e => { try { loadApps(JSON.parse(e.data).items || []); } catch (err) {} });
   es.onerror = () => {
     live = false;                      // polling takes over until the stream is back
     if (es.readyState === EventSource.CLOSED) { es = null; esRetry = setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
@@ -1079,7 +1084,7 @@ setInterval(() => {
 }, 500);
 setInterval(() => { if (!document.hidden && !live) refresh(); }, 1000);
 setInterval(() => { if (!document.hidden && !live && $('tab-library').classList.contains('active')) loadRecent(); }, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); connectLive(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); loadApps(); connectLive(); } });
 connectLive();
 </script>
 </body>

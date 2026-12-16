@@ -4,7 +4,7 @@ One shared sampler thread runs while at least one client is listening. It is
 woken right away by mpv property changes (a second IPC connection that uses
 observe_property) and otherwise checks every second, so changes that mpv
 doesn't report (the TV browser moving to another site) still arrive. It diffs
-the status and the recent list and fans out only what changed to every client.
+the status, the recent list and the home screen apps and fans out only what changed to every client.
 
 The playback position alone does not cause an event: every status event
 carries `position` plus `ts` (server time), and clients count forward while
@@ -70,6 +70,7 @@ class Hub:
         self.wake = threading.Event()
         self.last, self.last_t = None, 0.0  # the status clients were last sent
         self.hist = None                    # ... and the recent list (as JSON)
+        self.apps = None                    # ... and the home screen apps (as JSON)
 
     # ------------------------------------------------------------ clients
     def subscribe(self):
@@ -88,13 +89,15 @@ class Hub:
         with self.lock:
             self.subs.discard(sub)
 
-    def seed(self, status, when, items):
+    def seed(self, status, when, items, apps):
         """A new client got these; the sampler diffs against them."""
         with self.lock:
             if self.last is None:
                 self.last, self.last_t = status, when
             if self.hist is None:
                 self.hist = json.dumps(items, sort_keys=True)
+            if self.apps is None:
+                self.apps = json.dumps(apps, sort_keys=True)
 
     def _listening(self, gen):
         with self.lock:
@@ -112,7 +115,7 @@ class Hub:
             with self.lock:
                 if not self.subs:
                     self.running = False
-                    self.last = self.hist = None
+                    self.last = self.hist = self.apps = None
                     return
             if self.wake.wait(TICK):
                 time.sleep(MIN_GAP)  # let related changes arrive together
@@ -132,6 +135,13 @@ class Hub:
                     changed, self.hist = key != self.hist, key
                 if changed:
                     self._broadcast(encode("history", {"ok": True, "items": items}))
+                # apps added or removed from anywhere (share menu, remote, MCP)
+                listed = core.load_apps()
+                key = json.dumps(listed, sort_keys=True)
+                with self.lock:
+                    changed, self.apps = key != self.apps, key
+                if changed:
+                    self._broadcast(encode("apps", {"ok": True, "items": listed}))
             except Exception as e:  # noqa: BLE001 - never let the sampler die
                 print(f"events: {e}", flush=True)
                 time.sleep(1)
@@ -198,10 +208,11 @@ def stream(handler):
     handler.close_connection = True
     sub = hub.subscribe()
     try:
-        s, items = full_status(), core.history.list()
-        hub.seed(s, time.time(), items)
+        s, items, listed = full_status(), core.history.list(), core.load_apps()
+        hub.seed(s, time.time(), items, listed)
         first = b"retry: 3000\n\n" + encode("status", stamped(s))
         first += encode("history", {"ok": True, "items": items})
+        first += encode("apps", {"ok": True, "items": listed})
         handler.wfile.write(first)
         while True:
             msgs = sub.take(15)
