@@ -1,0 +1,40 @@
+name: Release
+
+# Publishes a GitHub release "v<version>" whenever the version in
+# custom_components/kiek/manifest.json is one that has no release yet.
+# HACS installs the Home Assistant integration from these releases.
+# To release a new version: bump "version" in manifest.json and push to main.
+
+on:
+  push:
+    branches: [main]
+    paths: ["custom_components/kiek/manifest.json", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the integration's version
+        id: version
+        run: echo "tag=v$(jq -r .version custom_components/kiek/manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release if it doesn't exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already released."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Kiek ${TAG#v}" \
+            --generate-notes \
+            --latest
