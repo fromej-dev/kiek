@@ -83,7 +83,13 @@ def lan_ip():
 
 def extract_url(text):
     m = URL_RE.search(text or "")
-    return m.group(1).rstrip(").,;") if m else None
+    if not m:
+        return None
+    url = m.group(1)
+    # drop trailing punctuation, but keep a ")" that closes a "(" in the URL itself
+    while url and url[-1] in ").,;" and not (url[-1] == ")" and url.count("(") >= url.count(")")):
+        url = url[:-1]
+    return url
 
 
 YT_ID = re.compile(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/))([\w-]{11})")
