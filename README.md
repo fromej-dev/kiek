@@ -60,9 +60,9 @@ The app is built by GitHub from the `android/` folder. The newest version is alw
 
 What you get:
 
-- **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
+- **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls, plus **Subtitles** and **Audio** choosers when the video has tracks to pick from. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
 - **Cast tab:** paste a link with one tap, search YouTube, send a photo, video or song from the phone, and manage what's up next.
-- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again.
+- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again. Videos you stopped halfway show a progress bar and **Resume from 12:34**; **From start** plays them from the beginning.
 - **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
 - **Haptics:** every button gives a small tap you can feel.
@@ -82,7 +82,7 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 
 | Entity / action | What it does |
 |---|---|
-| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
+| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …). **Sound mode** = the audio track, when a video has more than one |
 | Media browser | Apps, recently played, and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
@@ -144,7 +144,7 @@ Text-to-speech and camera streams are played by the Pi from Home Assistant's own
 ## The TV home screen
 
 - **Apps** come from `/opt/kiek/static/apps.json`. To change them for good, copy that file to `~/.kiek/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
-- **Recent** shows the last 30 things you played. Select one to play it again.
+- **Recent** shows the last 30 things you played. Select one to play it again. Videos longer than 3 minutes continue where you stopped them (a bar on the tile shows how far you got); casting the same link again resumes too.
 - Use the arrows and OK on the remote. Home always comes back here and stops what's playing. Back leaves the player or goes back a page.
 
 ## Netflix
@@ -256,15 +256,15 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 
 | Call | What it does |
 |---|---|
-| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue |
-| `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}` |
+| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`) |
+| `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}`; a video in Recent resumes where it was stopped unless `"resume": false` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |
-| `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "playindex" \| "remove" \| "clear", "value"}` |
+| `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "set_sub" \| "set_audio" \| "playindex" \| "remove" \| "clear", "value"}` |
 | `POST /api/key` | `{"key": "up" \| "down" \| "left" \| "right" \| "enter" \| "back" \| "home" \| "volup" \| "voldown" …}` |
 | `POST /api/app` | `{"name": "Netflix"}` |
 | `POST /api/browser` | `{"url"}` opens a website; `{"action": "close"}` goes home |
 | `POST /api/home` | stop and show the home screen |
-| `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
+| `GET /api/history`, `POST /api/history/play` | recent items (with `pos`/`dur` when there's a resume point); `{"index", "from_start"}` replays one, resuming unless `from_start` |
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
 | `GET /api/info` | name, version and device id (no password needed) |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |

@@ -23,6 +23,8 @@
   .tile .badge { position:absolute; top:1vw; left:1.3vw; font-size:.85vw; font-weight:600; color:#ffffffc0; text-transform:uppercase; letter-spacing:.06em; }
   .tile.recent { width:19vw; font-size:1.2vw; font-weight:600; background:#1b222c; }
   .tile.recent .t { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .tile .prog { position:absolute; left:0; right:0; bottom:0; height:.35vw; background:#0008; border-radius:0 0 1vw 1vw; overflow:hidden; }
+  .tile .prog i { display:block; height:100%; background:var(--accent); }
   .tile.focus { transform:scale(1.07); outline-color:var(--text); box-shadow:0 1.2vw 3vw #000a; z-index:2; }
   .empty { color:var(--dim); font-size:1.2vw; padding:2vw 0; }
   footer { margin-top:auto; display:flex; align-items:flex-end; justify-content:space-between; gap:3vw; }
@@ -82,13 +84,20 @@ function post(path, body) {
 }
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
-function tile(cls, { title, sub, badge, color, onopen }) {
+function fmt(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+}
+
+function tile(cls, { title, sub, badge, color, progress, onopen }) {
   const d = document.createElement('div');
   d.className = 'tile ' + cls;
   if (color) d.style.background = `linear-gradient(135deg, ${color}, ${color}99)`;
   if (badge) { const b = document.createElement('div'); b.className = 'badge'; b.textContent = badge; d.append(b); }
   const t = document.createElement('div'); t.className = 't'; t.textContent = title; d.append(t);
   if (sub) { const s = document.createElement('small'); s.textContent = sub; d.append(s); }
+  if (progress) { const p = document.createElement('div'); p.className = 'prog'; p.innerHTML = `<i style="width:${Math.min(100, progress * 100).toFixed(1)}%"></i>`; d.append(p); }
   d.onopen = onopen;
   d.addEventListener('click', () => { focusEl(d); onopen(); });
   return d;
@@ -108,7 +117,7 @@ async function loadApps() {
 async function loadRecent() {
   let items = [];
   try { items = (await (await fetch('/api/history')).json()).items || []; } catch (e) { return; }
-  const key = JSON.stringify(items.map(i => [i.url, i.title]));
+  const key = JSON.stringify(items.map(i => [i.url, i.title, i.pos]));
   if (key === recentKey) return;
   recentKey = key;
   const row = $('recent'); row.innerHTML = ''; rows[1] = [];
@@ -116,7 +125,8 @@ async function loadRecent() {
   for (const i of items.slice(0, 12)) {
     const label = { file: 'From your phone', site: 'Website', link: host(i.url) || 'Link' }[i.kind] || '';
     const title = i.title || (i.kind === 'file' ? i.url.split('/').pop() : i.url);
-    const t = tile('recent', { title, badge: label, onopen: () => post('/api/history/play', { index: i.index }) });
+    const resume = i.pos && i.dur ? { sub: 'Resume from ' + fmt(i.pos), progress: i.pos / i.dur } : {};
+    const t = tile('recent', Object.assign({ title, badge: label, onopen: () => post('/api/history/play', { index: i.index }) }, resume));
     row.append(t); rows[1].push(t);
   }
   render();
