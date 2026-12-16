@@ -73,6 +73,7 @@
   .pills { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
   .pill { display:inline-flex; align-items:center; gap:6px; padding:9px 13px; border-radius:99px; background:var(--card2); border:1px solid var(--line); font-size:13.5px; font-weight:500; color:var(--text); }
   .pill svg { width:18px; height:18px; }
+  .pill span { max-width:38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pill:active { transform:scale(.95); background:#243040; }
 
   /* ---------- remote ring */
@@ -159,6 +160,12 @@
   .item .acts { display:flex; gap:2px; flex:none; }
   .yt-more { width:100%; margin-top:6px; height:42px; border-radius:12px; color:var(--dim); font-weight:600; }
   .empty { color:var(--faint); text-align:center; padding:18px 8px; font-size:14px; }
+  .item .thumb { position:relative; overflow:hidden; }
+  .item .thumb .prog { position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(0,0,0,.45); }
+  .item .thumb .prog i { display:block; height:100%; background:var(--accent); }
+  .item .s .resume { color:var(--accent); font-weight:600; }
+  .item .restart { flex:none; padding:7px 11px; font-size:12.5px; }
+  .item .restart svg { width:16px; height:16px; }
 
   /* ---------- library */
   .apps { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -192,6 +199,14 @@
   .rowline .k { color:var(--dim); font-size:12.5px; }
   .rowline .v { font-weight:500; word-break:break-word; }
   .rowline .ic { width:40px; height:40px; border-radius:12px; background:var(--card2); display:grid; place-items:center; color:var(--accent); flex:none; }
+  .opt { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:13px 4px; border-top:1px solid var(--line); font-size:15.5px; }
+  .opt:first-of-type { border-top:0; }
+  .opt .grow { flex:1; min-width:0; }
+  .opt .k { color:var(--dim); font-size:12.5px; }
+  .opt .tick { width:22px; height:22px; color:var(--accent); visibility:hidden; }
+  .opt.sel { color:var(--accent); font-weight:600; }
+  .opt.sel .tick { visibility:visible; }
+  .opt:active { background:var(--card2); }
   textarea.typebox { width:100%; min-height:90px; background:var(--bg2); border:1px solid var(--line); border-radius:16px; color:var(--text); font:inherit; font-size:16px; padding:12px; outline:0; resize:none; }
 
   /* ---------- offline + toast */
@@ -231,6 +246,7 @@
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
   <symbol id="i-subs" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/></symbol>
@@ -281,8 +297,8 @@
           <input type="range" id="vol" min="0" max="130" value="100">
         </div>
         <div class="pills">
-          <button class="pill" onclick="ctl('subs')"><svg class="i"><use href="#i-subs"/></svg>Subtitles</button>
-          <button class="pill" onclick="ctl('audio')"><svg class="i"><use href="#i-audio"/></svg>Audio</button>
+          <button class="pill hide" id="subsPill" onclick="openTracks('sub')"><svg class="i"><use href="#i-subs"/></svg><span id="subsLabel">Subtitles</span></button>
+          <button class="pill hide" id="audioPill" onclick="openTracks('audio')"><svg class="i"><use href="#i-audio"/></svg><span id="audioLabel">Audio</span></button>
           <button class="pill" onclick="tvKey('home')"><svg class="i"><use href="#i-stop"/></svg>Stop</button>
         </div>
       </div>
@@ -399,6 +415,12 @@
   <div class="rowline hide" id="openAppRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Have the Kiek app?</div><div class="v">Connect it to this TV</div></div>
     <a class="pill" id="openApp" href="#" style="text-decoration:none">Open app</a></div>
   <div class="btnrow"><button class="btn primary" onclick="checkUpdate()"><svg class="i"><use href="#i-refresh"/></svg>Check for updates</button></div>
+</div>
+
+<div class="sheet" id="sheet-tracks">
+  <div class="grab"></div>
+  <h3 id="tracksTitle">Subtitles</h3>
+  <div id="tracksList"></div>
 </div>
 
 <div class="sheet" id="sheet-type">
@@ -621,7 +643,7 @@ async function loadApps() {
 async function loadRecent(force) {
   let items = [];
   try { items = (await (await fetch('/api/history', { headers: hdr() })).json()).items || []; } catch (e) { return; }
-  const k = JSON.stringify(items.map(i => [i.url, i.title, i.time]));
+  const k = JSON.stringify(items.map(i => [i.url, i.title, i.time, i.pos]));
   if (k === recentKey && !force) return; recentKey = k;
   const box = $('recent'); box.innerHTML = '';
   if (!items.length) { box.innerHTML = '<div class="empty">Things you play show up here</div>'; return; }
@@ -634,9 +656,65 @@ async function loadRecent(force) {
     }
     row.querySelector('.t').textContent = i.title || (i.kind === 'file' ? i.url.split('/').pop() : i.url);
     row.querySelector('.s').textContent = ({ file: 'From your phone', site: 'App', link: hostOf(i.url) || 'YouTube search' }[i.kind] || '') + ' · ' + ago(i.time);
-    row.onclick = async () => { buzz('confirm'); const j = await post('/api/history/play', { index: i.index }); if (j.ok) { toast('Playing on your TV'); setTimeout(() => showTab('remote'), 400); } };
+    const play = async fromStart => {
+      buzz('confirm');
+      const j = await post('/api/history/play', { index: i.index, from_start: fromStart });
+      if (j.ok) { toast(i.pos && !fromStart ? 'Resuming from ' + fmt(i.pos) : 'Playing on your TV'); setTimeout(() => showTab('remote'), 400); }
+    };
+    if (i.pos && i.dur) {
+      const bar = document.createElement('div'); bar.className = 'prog';
+      bar.innerHTML = `<i style="width:${Math.min(100, i.pos / i.dur * 100).toFixed(1)}%"></i>`;
+      row.querySelector('.thumb').append(bar);
+      const r = document.createElement('span'); r.className = 'resume'; r.textContent = 'Resume from ' + fmt(i.pos) + ' · ';
+      row.querySelector('.s').prepend(r);
+      const x = document.createElement('button'); x.className = 'pill restart';
+      x.innerHTML = icon('replay') + 'From start'; x.onclick = e => { e.stopPropagation(); play(true); };
+      row.append(x);
+    }
+    row.onclick = () => play(false);
     box.append(row);
   }
+}
+
+// ------------------------------------------------------------------ subtitle / audio tracks
+let tracksKind = null;
+function trackChoices(kind) {
+  const list = ((S.tracks || {})[kind] || []).map(t => ({ id: t.id, label: t.label, sel: t.selected }));
+  if (kind === 'sub') list.unshift({ id: 'no', label: 'Off', sel: !list.some(t => t.sel) });
+  return list;
+}
+function openTracks(kind) {
+  tracksKind = kind;
+  $('tracksTitle').textContent = kind === 'sub' ? 'Subtitles' : 'Audio';
+  renderTracks(); openSheet('tracks');
+}
+function renderTracks() {
+  if (!tracksKind) return;
+  const box = $('tracksList'), choices = trackChoices(tracksKind);
+  const k = JSON.stringify([tracksKind, choices]);
+  if (box._k === k) return; box._k = k; box.innerHTML = '';
+  for (const c of choices) {
+    const b = document.createElement('button'); b.className = 'opt' + (c.sel ? ' sel' : '');
+    b.innerHTML = `<div class="grow"></div><svg class="i tick"><use href="#i-check"/></svg>`;
+    b.querySelector('.grow').textContent = c.label;
+    b.onclick = async () => {
+      buzz('confirm');
+      const j = await post('/api/control', { action: tracksKind === 'sub' ? 'set_sub' : 'set_audio', value: c.id });
+      if (j.ok) { closeSheets(); setTimeout(refresh, 200); }
+    };
+    box.append(b);
+  }
+}
+function renderTrackPills(s) {
+  const tr = s.tracks || {};
+  const subs = tr.sub || [], auds = tr.audio || [];
+  $('subsPill').classList.toggle('hide', subs.length < 1);       // Off + at least one track
+  $('audioPill').classList.toggle('hide', auds.length < 2);
+  const cur = subs.find(t => t.selected);
+  $('subsLabel').textContent = cur ? cur.label : 'Subtitles';
+  const a = auds.find(t => t.selected);
+  $('audioLabel').textContent = a ? a.label : 'Audio';
+  if ($('sheet-tracks').classList.contains('show')) renderTracks();
 }
 
 // ------------------------------------------------------------------ settings
@@ -808,6 +886,7 @@ function render(s) {
     }
     $('dur').textContent = s.duration ? fmt(s.duration) : 'Live';
     if (!volDrag) { $('vol').value = Math.round(s.volume); setRange($('vol')); }
+    renderTrackPills(s);
   }
 
   const q = (s.playlist || []);

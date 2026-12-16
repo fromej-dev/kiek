@@ -127,6 +127,25 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         return host or None
 
     @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        # Sound mode = the audio track, only offered when the video has more than one
+        if len(self._audio_tracks) > 1:
+            return SUPPORT | MediaPlayerEntityFeature.SELECT_SOUND_MODE
+        return SUPPORT
+
+    @property
+    def _audio_tracks(self) -> list[dict]:
+        return ((self._s.get("tracks") or {}).get("audio") or []) if self._playing else []
+
+    @property
+    def sound_mode(self) -> str | None:
+        return next((t["label"] for t in self._audio_tracks if t.get("selected")), None)
+
+    @property
+    def sound_mode_list(self) -> list[str] | None:
+        return [t["label"] for t in self._audio_tracks] or None
+
+    @property
     def source(self) -> str | None:
         if self._s.get("screen") == "web":
             return self._app_for(self._s.get("web_url"))
@@ -227,6 +246,12 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     async def async_mute_volume(self, mute: bool) -> None:
         if bool(self._s.get("muted")) != mute:
             await self._do(self.client.control("mute"))
+
+    async def async_select_sound_mode(self, sound_mode: str) -> None:
+        track = next((t for t in self._audio_tracks if t["label"] == sound_mode), None)
+        if track is None:
+            raise HomeAssistantError(f"No audio track called {sound_mode!r}")
+        await self._do(self.client.control("set_audio", track["id"]))
 
     async def async_clear_playlist(self) -> None:
         await self._do(self.client.control("clear"))

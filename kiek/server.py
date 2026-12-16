@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 url = core.extract_url(data.get("url") or data.get("text") or "")
                 if not url:
                     return self._send(400, {"ok": False, "error": "No link found in what you sent"})
-                where = core.cast_link(url, data.get("mode", "now"))
+                where = core.cast_link(url, data.get("mode", "now"), data.get("resume", True) is not False)
                 return self._send(200, {"ok": True, "url": url, "screen": where})
             if path == "/api/youtube/search":
                 return self._youtube_results(data.get("query") or data.get("q") or "", data.get("limit", 10))
@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
                 core.tv_key(str(data.get("key", "")).lower())
                 return self._send(200, {"ok": True})
             if path == "/api/history/play":
-                where = core.play_history(int(data.get("index", -1)))
+                where = core.play_history(int(data.get("index", -1)), bool(data.get("from_start")))
                 return self._send(200, {"ok": True, "screen": where})
             if path == "/api/input":
                 return self._input(data)

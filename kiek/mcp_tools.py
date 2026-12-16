@@ -31,7 +31,8 @@ TOOLS = [
      "description": "What the TV shows now (home screen, player or a website), what is playing, position, volume and the queue.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "cast",
-     "description": "Play a link on the TV: YouTube, Vimeo, Twitch, direct video/audio/stream URLs and most video sites. "
+     "description": "Play a link on the TV: YouTube, Vimeo, Twitch, direct video/audio/stream URLs and most video sites "
+                    "(a video that was stopped halfway resumes where it was). "
                     "Netflix, Prime Video, Disney+, Videoland, NPO Start and Spotify links open in the TV browser instead.",
      "inputSchema": _obj({"url": {"type": "string"}, "mode": MODE}, ["url"])},
     {"name": "youtube_search",
@@ -48,6 +49,13 @@ TOOLS = [
      "inputSchema": _obj({"action": {"type": "string", "enum": [
          "play", "pause", "toggle", "stop", "next", "previous", "mute", "subtitles", "audio_track", "clear_queue"]}},
          ["action"])},
+    {"name": "set_track",
+     "description": "Choose the subtitle or audio track of the playing video. get_status lists the tracks "
+                    "(id, language, title, selected). For subtitles, track \"off\" turns them off.",
+     "inputSchema": _obj({"kind": {"type": "string", "enum": ["subtitles", "audio"]},
+                          "track": {"type": ["integer", "string"],
+                                    "description": "Track id from get_status, or \"off\" (subtitles only)"}},
+                         ["kind", "track"])},
     {"name": "seek",
      "description": "Jump in the playing video. relative=true moves by that many seconds (negative = back); "
                     "relative=false goes to that position in seconds.",
@@ -72,8 +80,10 @@ TOOLS = [
      "description": "Recently played links, files and sites, newest first, with an index for play_recent.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "play_recent",
-     "description": "Play an item from list_recent again.",
-     "inputSchema": _obj({"index": {"type": "integer"}}, ["index"])},
+     "description": "Play an item from list_recent again. Videos resume where they were stopped "
+                    "(see resume_from in list_recent) unless from_start=true.",
+     "inputSchema": _obj({"index": {"type": "integer"}, "from_start": {"type": "boolean", "default": False}},
+                         ["index"])},
     {"name": "press_key",
      "description": "Press a remote/keyboard key on the TV: up, down, left, right, enter, back, home, space, esc, tab, "
                     "f (full screen), or combos like alt+left. On the home screen arrows move between tiles; in Netflix "
@@ -105,6 +115,11 @@ def _summary(s):
         out["website"] = s["web_url"]
     if s.get("player_ready") and not s.get("idle"):
         out["now_playing"] = {k: s.get(k) for k in ("title", "paused", "position", "duration")}
+        tr = s.get("tracks") or {}
+        out["now_playing"]["subtitle_tracks"] = [
+            {k: t[k] for k in ("id", "lang", "title", "selected")} for t in tr.get("sub", [])]
+        out["now_playing"]["audio_tracks"] = [
+            {k: t[k] for k in ("id", "lang", "title", "selected")} for t in tr.get("audio", [])]
     if s.get("player_ready"):
         out["volume"] = s.get("volume")
         out["queue"] = [p["title"] for p in s.get("playlist", [])]
@@ -128,6 +143,13 @@ def call_tool(name, a):
         return f"Playing the top YouTube result for {a['query']!r}"
     if name == "player_control":
         core.control(_CONTROL.get(a["action"], a["action"]))
+        return "Done"
+    if name == "set_track":
+        track = a.get("track")
+        if a.get("kind") == "audio":
+            core.control("set_audio", int(track))
+        else:
+            core.control("set_sub", "no" if str(track).lower() in ("off", "no", "none") else int(track))
         return "Done"
     if name == "seek":
         core.control("seek" if a.get("relative", True) else "seekto", a["seconds"])
@@ -155,9 +177,15 @@ def call_tool(name, a):
         core.go_home()
         return "Showing the home screen"
     if name == "list_recent":
-        return [{"index": i["index"], "title": i["title"] or i["url"], "kind": i["kind"]} for i in core.history.list()]
+        return [dict({"index": i["index"], "title": i["title"] or i["url"], "kind": i["kind"]},
+                     **({"resume_from": core.fmt_time(i["pos"])} if i.get("pos") else {}))
+                for i in core.history.list()]
     if name == "play_recent":
-        core.play_history(int(a["index"]))
+        items, idx = core.history.list(), int(a["index"])
+        item = items[idx] if 0 <= idx < len(items) else {}
+        core.play_history(idx, bool(a.get("from_start")))
+        if item.get("pos") and not a.get("from_start"):
+            return f"Resuming it on the TV from {core.fmt_time(item['pos'])}"
         return "Playing it on the TV"
     if name == "press_key":
         for _ in range(max(1, min(int(a.get("times", 1)), 20))):
