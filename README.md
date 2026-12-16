@@ -31,7 +31,7 @@ The home screen is always running on the TV. When you cast a video, the player a
 ## Install
 
 ```bash
-git clone https://github.com/<you>/kiek.git   # or unzip Kiek.zip
+git clone https://github.com/fromej-dev/kiek.git
 cd kiek
 sudo ./install.sh
 sudo reboot
@@ -46,7 +46,7 @@ After the reboot the TV shows the home screen, with the remote's address and a Q
 
 ## The Android app
 
-The app is built by GitHub from the `android/` folder (see **Updates** below). Each new version appears on your repository's **app-latest** release page as `Kiek.apk`. The remote page also links to it under **Settings & updates**.
+The app is built by GitHub from the `android/` folder. The newest version is always at **https://github.com/fromej-dev/kiek/releases/download/app-latest/Kiek.apk**. The remote page also links to it under **Settings & updates**.
 
 1. Open the release page on your phone and tap **Kiek.apk**. Allow installing from your browser when Android asks.
 2. Open **Kiek**. It finds the TV on your Wi-Fi by itself. If it doesn't, type the address shown on the TV.
@@ -67,7 +67,7 @@ No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen*
 
 Kiek has a Home Assistant integration in `custom_components/kiek`.
 
-**Install (with HACS):** go to HACS → ⋮ → **Custom repositories**. Add your Kiek GitHub repository as type **Integration**, then install **Kiek** and restart Home Assistant. Home Assistant then finds the TV by itself: **Settings → Devices & services → "Kiek found" → Add**.
+**Install (with HACS):** go to HACS → ⋮ → **Custom repositories**. Add `https://github.com/fromej-dev/kiek` as type **Integration**, then install **Kiek** and restart Home Assistant. Home Assistant then finds the TV by itself: **Settings → Devices & services → "Kiek found" → Add**.
 
 Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom_components/` folder and restart.
 
@@ -184,11 +184,7 @@ The Claude mobile app and claude.ai can't reach your home network, so this only 
 
 Kiek updates itself from a git repository. You (or Claude) change the code, push it, and the Pi picks it up.
 
-**Set up once:** put this folder in a GitHub repository. A public repo is easiest. Then install from a clone of it, or point an existing install at it:
-
-```bash
-sudo KIEK_REPO=https://github.com/<you>/kiek.git ./install.sh
-```
+Updates come from **https://github.com/fromej-dev/kiek** by default. To use a fork instead, run `sudo KIEK_REPO=<url> ./install.sh`.
 
 **Then:**
 
@@ -198,7 +194,7 @@ sudo KIEK_REPO=https://github.com/<you>/kiek.git ./install.sh
 - If `install.sh` changed, the update runs it again, so new system packages are installed too.
 - Changes in `android/` make GitHub build a new APK. Install it over the old one from the app-latest release; your settings stay.
 
-Private repository? The Pi needs read access. Use a read-only token in the URL (`https://<token>@github.com/<you>/kiek.git`), and note that the APK link then only works when you're signed in to GitHub.
+If you make the repository private, the Pi needs a read-only token in the URL (`https://<token>@github.com/fromej-dev/kiek.git`), and the APK link only works when you're signed in to GitHub.
 
 To turn off the nightly check, set `KIEK_AUTO_UPDATE=0` in `/etc/default/kiek`, then run `sudo ./install.sh` again.
 

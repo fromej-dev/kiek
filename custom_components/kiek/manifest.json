@@ -2,12 +2,13 @@
   "domain": "kiek",
   "name": "Kiek",
   "after_dependencies": ["media_source"],
-  "codeowners": [],
+  "codeowners": ["@fromej-dev"],
   "config_flow": true,
-  "documentation": "https://github.com/",
+  "documentation": "https://github.com/fromej-dev/kiek#home-assistant",
   "integration_type": "device",
   "iot_class": "local_polling",
   "requirements": [],
   "version": "1.2.0",
+  "issue_tracker": "https://github.com/fromej-dev/kiek/issues",
   "zeroconf": ["_kiek._tcp.local."]
 }
