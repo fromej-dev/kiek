@@ -180,8 +180,14 @@
   .app .appicon.pad { padding:3px; }
   .app .rm { position:absolute; top:8px; left:8px; z-index:2; width:30px; height:30px; border-radius:50%; background:rgba(0,0,0,.55); display:none; place-items:center; color:#fff; }
   .app .rm svg { width:18px; height:18px; }
-  .apps.editing .app.mine .rm { display:grid; }
-  .apps.editing .app.mine { animation:wobble .5s ease-in-out infinite alternate; }
+  .apps.editing .app:not(.add) .rm { display:grid; }
+  .apps.editing .app:not(.add) { animation:wobble .5s ease-in-out infinite alternate; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .apps.editing .app.dragging { animation:none; z-index:5; pointer-events:none; opacity:.9; box-shadow:0 12px 30px rgba(0,0,0,.45); transition:none; }
+  .hidden-apps { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+  .hidden-apps small { color:var(--dim); font-size:12.5px; margin-right:2px; }
+  .hidden-apps button { display:flex; align-items:center; gap:5px; padding:7px 12px 7px 9px; border-radius:99px; background:var(--card); border:1px solid var(--line); font-size:13px; color:var(--text); }
+  .hidden-apps button svg { width:16px; height:16px; color:var(--accent); }
+  .hidden-apps button.all { color:var(--accent); padding-left:12px; }
   @keyframes wobble { from { transform:rotate(-.8deg); } to { transform:rotate(.8deg); } }
   .app.add { background:transparent; border:1.5px dashed rgba(255,255,255,.18); box-shadow:none; color:var(--dim); align-items:center; justify-content:center; gap:4px; }
   .app.add::after { display:none; }
@@ -411,8 +417,9 @@
 
   <!-- ======================= LIBRARY ======================= -->
   <section class="tab" id="tab-library">
-    <div class="h2row"><h2>Apps on your TV</h2><button id="editApps" class="hide" onclick="editApps()">Edit</button></div>
+    <div class="h2row"><h2>Apps on your TV</h2><button id="editApps" onclick="editApps()">Edit</button></div>
     <div class="apps" id="apps"></div>
+    <div class="hidden-apps hide" id="hiddenApps"></div>
     <h2>Recently played</h2>
     <div class="card list" id="recent"><div class="empty">Things you play show up here</div></div>
   </section>
@@ -677,48 +684,120 @@ function appIcon(a, cls) {
   im.onerror = () => im.remove();
   return im;
 }
-let editing = false;
+let editing = false, hiddenList = [];
 function editApps(on) {
   editing = on === undefined ? !editing : on;
   $('apps').classList.toggle('editing', editing); $('editApps').textContent = editing ? 'Done' : 'Edit'; buzz();
+  renderHidden();
 }
 async function removeApp(a) {
   buzz('confirm');
   const j = await post('/api/apps/remove', { id: a.id });
-  if (j.ok) { toast('Removed ' + a.name); loadApps(); }
+  if (j.ok) { toast((j.hidden ? 'Hid ' : 'Removed ') + a.name); loadApps(); }
 }
-async function loadApps() {
+async function restoreApp(a) {
+  buzz('confirm');
+  const j = await post('/api/apps/restore', a ? { id: a.id } : {});
+  if (j.ok) { toast('Put back ' + (j.restored || []).join(', ')); loadApps(); }
+}
+// Built-in apps you took off the home screen: shown while editing, tap one to put it back.
+function renderHidden() {
+  const box = $('hiddenApps'); box.innerHTML = '';
+  box.classList.toggle('hide', !editing || !hiddenList.length);
+  if (!hiddenList.length) return;
+  const l = document.createElement('small'); l.textContent = 'Hidden:'; box.append(l);
+  for (const a of hiddenList) {
+    const b = document.createElement('button'); b.innerHTML = icon('plus') + '<span></span>';
+    b.querySelector('span').textContent = a.name; b.onclick = () => restoreApp(a); box.append(b);
+  }
+  if (hiddenList.length > 1) {
+    const all = document.createElement('button'); all.className = 'all'; all.textContent = 'Put all back';
+    all.onclick = () => restoreApp(null); box.append(all);
+  }
+}
+// Drag to reorder while editing: the tile follows your finger and the others make room.
+let drag = null, pendingApps = null;
+function dragStart(b, e) {
+  const r = b.getBoundingClientRect();
+  drag = { b, ox: e.clientX - r.left, oy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, on: false, pid: e.pointerId };
+  document.addEventListener('pointermove', dragMove, { passive: false });
+  document.addEventListener('pointerup', dragEnd); document.addEventListener('pointercancel', dragEnd);
+}
+function dragMove(e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const { b } = drag;
+  if (!drag.on) {
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return;
+    clearTimeout(b._press);              // moved: not a long-press
+    if (!editing) return;
+    drag.on = true; b.classList.add('dragging');
+  }
+  e.preventDefault();
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const over = under && under.closest('#apps .app:not(.add)');
+  if (over && over !== b) {
+    const tiles = [...$('apps').querySelectorAll('.app:not(.add)')];
+    over[tiles.indexOf(b) < tiles.indexOf(over) ? 'after' : 'before'](b);
+    buzz();
+  }
+  b.style.transform = '';
+  const r = b.getBoundingClientRect();
+  b.style.transform = `translate(${e.clientX - drag.ox - r.left}px, ${e.clientY - drag.oy - r.top}px)`;
+}
+async function dragEnd(e) {
+  if (!drag || (e && e.pointerId !== drag.pid)) return;
+  const { b, on } = drag; drag = null;
+  clearTimeout(b._press);
+  document.removeEventListener('pointermove', dragMove);
+  document.removeEventListener('pointerup', dragEnd); document.removeEventListener('pointercancel', dragEnd);
+  if (!on) return;
+  b.classList.remove('dragging'); b.style.transform = ''; b._dragged = true;
+  const ids = [...$('apps').querySelectorAll('.app:not(.add)')].map(t => t._app.id);
+  await post('/api/apps/order', { ids }, true);
+  if (pendingApps) { const p = pendingApps; pendingApps = null; loadApps(p.items, p.hidden); }
+}
+let appsKey = '';
+async function loadApps(list, hidden) {
   try {
-    const apps = await (await fetch('/apps.json')).json();
+    if (!list) {
+      [list, hidden] = await Promise.all([(await fetch('/apps.json')).json(),
+        fetch('/api/apps/hidden').then(r => r.json()).then(j => j.items || []).catch(() => [])]);
+    }
+    if (drag && drag.on) { pendingApps = { items: list, hidden }; return; }  // don't pull the tiles from under your finger
+    if (hidden) { hiddenList = hidden; renderHidden(); }
+    const apps = list;
+    const key = JSON.stringify(apps);
+    if (key === appsKey) return;       // unchanged: keep the tiles (and edit mode) as they are
+    appsKey = key;
     const box = $('apps'); box.innerHTML = '';
     for (const a of apps) {
-      const b = document.createElement('button'); b.className = 'app' + (a.installed ? ' mine' : '');
+      const b = document.createElement('button'); b.className = 'app' + (a.installed ? ' mine' : ''); b._app = a;
       const c = a.color || '#24303d';
       b.style.background = `linear-gradient(135deg, ${c}, ${c}aa)`;
       b.innerHTML = `<b></b><span></span>`;
       b.querySelector('b').textContent = a.name; b.querySelector('span').textContent = hostOf(a.url);
       const im = appIcon(a, 'appicon'); if (im) b.prepend(im);
+      const rm = document.createElement('span'); rm.className = 'rm'; rm.innerHTML = icon('close'); b.append(rm);
+      rm.addEventListener('pointerdown', e => e.stopPropagation());
+      rm.onclick = e => { e.stopPropagation(); if (editing) removeApp(a); };
       b.onclick = async () => {
-        if (b._held) { b._held = false; return; }
-        if (editing) { if (a.installed) removeApp(a); else editApps(false); return; }
+        if (b._held || b._dragged) { b._held = b._dragged = false; return; }
+        if (editing) return;             // while editing: drag to move, ✕ to remove
         buzz('confirm'); const j = await post('/api/app', { name: a.name }); if (j.ok) { toast('Opening ' + a.name); setTimeout(() => showTab('remote'), 500); }
       };
-      if (a.installed) {  // long-press an app you added to edit
-        const rm = document.createElement('span'); rm.className = 'rm'; rm.innerHTML = icon('close'); b.append(rm);
-        let t = null;
-        b.addEventListener('pointerdown', () => { t = setTimeout(() => { b._held = true; editApps(true); }, 550); });
-        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t)));
-        b.addEventListener('contextmenu', e => e.preventDefault());
-      }
+      // long-press any app to start editing; while editing, drag it somewhere else
+      b.addEventListener('pointerdown', e => {
+        if (drag && drag.on) return;   // a second finger while dragging
+        dragStart(b, e);
+        if (!editing) b._press = setTimeout(() => { b._held = true; editApps(true); }, 550);
+      });
+      b.addEventListener('contextmenu', e => e.preventDefault());
       box.append(b);
     }
     const add = document.createElement('button'); add.className = 'app add';
     add.innerHTML = `${icon('plus')}<b>Add app</b>`;
     add.onclick = () => { if (editing) editApps(false); openSheet('addapp'); };
     box.append(add);
-    const mine = apps.some(a => a.installed);
-    $('editApps').classList.toggle('hide', !mine);
-    if (!mine && editing) editApps(false);
   } catch (e) {}
 }
 async function pasteInto(id) {
@@ -1063,6 +1142,7 @@ function connectLive() {
     try { render(JSON.parse(e.data)); } catch (err) {}
   });
   es.addEventListener('history', e => { try { loadRecent(false, JSON.parse(e.data).items || []); } catch (err) {} });
+  es.addEventListener('apps', e => { try { const d = JSON.parse(e.data); loadApps(d.items || [], d.hidden || []); } catch (err) {} });
   es.onerror = () => {
     live = false;                      // polling takes over until the stream is back
     if (es.readyState === EventSource.CLOSED) { es = null; esRetry = setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
@@ -1079,7 +1159,7 @@ setInterval(() => {
 }, 500);
 setInterval(() => { if (!document.hidden && !live) refresh(); }, 1000);
 setInterval(() => { if (!document.hidden && !live && $('tab-library').classList.contains('active')) loadRecent(); }, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); connectLive(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); loadApps(); connectLive(); } });
 connectLive();
 </script>
 </body>

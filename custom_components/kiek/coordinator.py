@@ -22,7 +22,7 @@ from .api import KiekAuthError, KiekClient, KiekError
 from .const import DOMAIN, PUSH_SCAN_INTERVAL, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
-APPS_REFRESH = 300  # seconds: picks up web apps added on the TV
+APPS_REFRESH = 300  # seconds: safety net; the event stream pushes app changes
 
 BACKOFF_MAX = 60  # seconds between reconnect attempts, at most
 
@@ -126,6 +126,18 @@ class KiekCoordinator(DataUpdateCoordinator[dict]):
                             data.append(value)
 
     def _on_event(self, event: str, data: str) -> None:
+        if event == "apps":  # an app was added or removed (share menu, remote, ...)
+            try:
+                apps = json.loads(data).get("items")
+            except (ValueError, AttributeError):
+                return
+            if isinstance(apps, list):
+                changed = apps != self.apps
+                self.apps = apps
+                self._apps_at = time.monotonic()
+                if changed and self.data is not None:
+                    self.async_update_listeners()  # new source list right away
+            return
         if event != "status":
             return  # the recent list is fetched when you open the media browser
         try:

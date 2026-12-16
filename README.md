@@ -151,6 +151,7 @@ Text-to-speech and camera streams are played by the Pi from Home Assistant's own
 
 - **Apps** come from `/opt/kiek/static/apps.json`. To change them for good, copy that file to `~/.kiek/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
 - **Apps you add** yourself (below) appear after the built-in ones, with their own icon and colour.
+- **Rearrange and hide:** in the remote's Library tab, long-press an app (or tap **Edit**), then drag apps to a new place or tap the × to take one off. A built-in app you take off is only hidden: it stays under **Hidden** while you edit, and tapping it puts it back. Every phone, the TV and Home Assistant see the change straight away. Claude can do it too ("move YouTube to the front", "hide Videoland"). The layout is kept in `~/.kiek/home-layout.json`; new apps, and new built-in apps after an update, go at the end.
 - **Recent** shows the last 30 things you played. Select one to play it again. Videos longer than 3 minutes continue where you stopped them (a bar on the tile shows how far you got); casting the same link again resumes too.
 - Use the arrows and OK on the remote. Home always comes back here and stops what's playing. Back leaves the player or goes back a page.
 
@@ -162,9 +163,9 @@ Any website can go on the home screen, like "Add to home screen" on a phone:
 - **Android:** share a link and pick **Add to TV home screen**.
 - **Claude:** "add squoosh.app to the TV".
 
-If the site is a web app (PWA, it has a web app manifest), Kiek uses the app's own name, start page, icon and colours. Other sites become a bookmark with the page title and the site's best icon. Added apps open full screen in the TV browser, and links to their site open there too (except YouTube, Vimeo and Twitch, which keep playing in the player). To remove one, long-press it in the Library tab, or tap **Edit**, then the ×. Built-in apps stay.
+If the site is a web app (PWA, it has a web app manifest), Kiek uses the app's own name, start page, icon and colours. Other sites become a bookmark with the page title and the site's best icon. Added apps open full screen in the TV browser, and links to their site open there too (except YouTube, Vimeo and Twitch, which keep playing in the player). To remove one, long-press it in the Library tab, or tap **Edit**, then the ×.
 
-Added apps are kept in `~/.kiek/installed-apps.json` and their icons in `~/.kiek/app-icons/`, so updates don't touch them. Home Assistant picks them up as sources within five minutes.
+Added apps are kept in `~/.kiek/installed-apps.json` and their icons in `~/.kiek/app-icons/`, so updates don't touch them. Home Assistant picks them up as sources straight away.
 
 ## Netflix
 
@@ -202,7 +203,7 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps and remove them; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps, remove them, rearrange the home screen and hide or restore built-in apps; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
 
@@ -327,15 +328,19 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | Call | What it does |
 |---|---|
 | `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`) |
-| `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
+| `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, an `apps` event (`items` as in `/apps.json`, `hidden` built-in apps) on connect and when the home screen apps change, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
 | `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}`; a video in Recent resumes where it was stopped unless `"resume": false` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |
 | `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "set_sub" \| "set_audio" \| "playindex" \| "remove" \| "clear", "value"}` |
 | `POST /api/key` | `{"key": "up" \| "down" \| "left" \| "right" \| "enter" \| "back" \| "home" \| "volup" \| "voldown" …}` |
 | `POST /api/app` | `{"name": "Netflix"}` |
-| `GET /apps.json` | built-in apps plus added ones (`"installed": true`, `"kind": "pwa" \| "bookmark"`, `"icon"`) |
+| `GET /apps.json` | the home screen apps in order, each with an `id`: built-in ones (minus hidden ones) plus added ones (`"installed": true`, `"kind": "pwa" \| "bookmark"`, `"icon"`) |
+| `GET /api/apps/hidden` | built-in apps taken off the home screen: `{"items"}` |
 | `POST /api/apps/install` | `{"url"}` or `{"current": true}` (the site on the TV): adds it as an app; answers `{"kind": "pwa" \| "bookmark", "app"}` |
-| `POST /api/apps/remove`, `DELETE /api/apps/<id>` | `{"id"}` or `{"name"}`: removes an app you added |
+| `POST /api/apps/remove`, `DELETE /api/apps/<id>` | `{"id"}` or `{"name"}`: removes an app you added, or hides a built-in one (`"hidden": true`) |
+| `POST /api/apps/order` | `{"ids": [...]}`: the new order, first to last; apps left out go at the end |
+| `POST /api/apps/move` | `{"id" or "name", "position"}`: moves one app (1 = first) |
+| `POST /api/apps/restore` | `{"id" or "name"}` puts a hidden built-in app back; `{}` puts them all back |
 | `GET /app-icons/<file>` | icons of added apps (no password needed) |
 | `POST /api/browser` | `{"url"}` opens a website; `{"action": "close"}` goes home |
 | `POST /api/home` | stop and show the home screen |

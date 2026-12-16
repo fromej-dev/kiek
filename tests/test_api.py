@@ -379,3 +379,101 @@ def test_remote_with_wrong_token(client, remote, headers):
 def test_no_token_configured_allows_everyone(client, remote, monkeypatch):
     monkeypatch.setattr(server, "TOKEN", "")
     assert client.get("/api/status")[0] == 200
+
+
+def test_events_push_home_screen_apps(client):
+    """An app added from anywhere (here: straight into the store) reaches open pages live."""
+    import socket
+    import time
+
+    import apps
+
+    def events_until(sock, needle, timeout):
+        buf, end = b"", time.time() + timeout
+        while needle not in buf and time.time() < end:
+            sock.settimeout(max(0.1, end - time.time()))
+            try:
+                chunk = sock.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    port = int(client.base.rsplit(":", 1)[1])
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    try:
+        s.sendall(b"GET /api/events HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        first = events_until(s, b"event: apps", 5)
+        assert b"event: apps" in first            # sent on connect, so a page coming back catches up
+        before = apps.installed()
+        apps._save(before + [{"id": "test-app", "name": "Test App", "url": "https://example.com/",
+                              "color": "#123456", "kind": "bookmark"}])
+        try:
+            later = events_until(s, b"Test App", 5)
+            assert b"event: apps" in later and b"Test App" in later
+        finally:
+            apps._save(before)
+    finally:
+        s.close()
+
+
+# ---------------------------------------------------------------- home screen layout
+@pytest.fixture
+def clean_layout():
+    import apps
+    before = apps.installed()
+    apps.LAYOUT.unlink(missing_ok=True)
+    yield apps
+    apps.LAYOUT.unlink(missing_ok=True)
+    apps._save(before)
+
+
+def _names(client):
+    return [a["name"] for a in client.get("/apps.json")[1]]
+
+
+def test_built_in_apps_have_ids(client, clean_layout):
+    ids = [a["id"] for a in client.get("/apps.json")[1]]
+    assert ids[:2] == ["netflix", "youtube"] and len(set(ids)) == len(ids)
+
+
+def test_reorder_apps(client, clean_layout):
+    clean_layout._save([{"id": "mine-1", "name": "Mine", "url": "https://mine.example/", "color": "#123456"}])
+    assert _names(client)[-1] == "Mine"
+    code, body, _ = client.post("/api/apps/order", {"ids": ["mine-1", "spotify", "bogus"]})
+    assert code == 200 and body["ok"]
+    names = _names(client)
+    assert names[:3] == ["Mine", "Spotify", "Netflix"]        # the rest keeps its order after them
+    assert len(names) == 7
+    assert client.post("/api/apps/move", {"name": "netflix", "position": 1})[0] == 200
+    assert _names(client)[:3] == ["Netflix", "Mine", "Spotify"]
+    assert client.post("/api/apps/order", {"ids": "nope"})[0] == 400
+
+
+def test_new_apps_go_at_the_end(client, clean_layout):
+    client.post("/api/apps/order", {"ids": ["spotify"]})
+    clean_layout._save([{"id": "new-1", "name": "New", "url": "https://new.example/", "color": "#123456"}])
+    names = _names(client)
+    assert names[0] == "Spotify" and names[-1] == "New"
+
+
+def test_hide_and_restore_built_in_apps(client, clean_layout):
+    code, body, _ = client.post("/api/apps/remove", {"id": "netflix"})
+    assert (code, body) == (200, {"ok": True, "removed": "Netflix", "hidden": True})
+    assert "Netflix" not in _names(client)
+    assert [a["name"] for a in client.get("/api/apps/hidden")[1]["items"]] == ["Netflix"]
+    client.post("/api/apps/remove", {"name": "Spotify"})
+    core.open_app("Netflix")                                   # still opens by name
+    code, body, _ = client.post("/api/apps/restore", {"name": "netflix"})
+    assert body["restored"] == ["Netflix"] and "Netflix" in _names(client)
+    assert client.post("/api/apps/restore", {"name": "YouTube"})[0] == 400   # not hidden
+    assert client.post("/api/apps/restore", {})[1]["restored"] == ["Spotify"]
+    assert client.get("/api/apps/hidden")[1]["items"] == []
+
+
+def test_layout_survives_a_broken_file(client, clean_layout):
+    clean_layout.LAYOUT.parent.mkdir(parents=True, exist_ok=True)
+    clean_layout.LAYOUT.write_text("{not json")
+    assert _names(client)[0] == "Netflix"

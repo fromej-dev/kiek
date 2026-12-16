@@ -67,8 +67,9 @@ TOOLS = [
                     "For Netflix and other websites use press_key up/down instead.",
      "inputSchema": _obj({"level": {"type": "number"}, "change": {"type": "number"}})},
     {"name": "list_apps",
-     "description": "The apps (streaming sites and web apps) on the TV home screen. "
-                    "installed=true marks apps the user added, which remove_app can remove.",
+     "description": "The apps (streaming sites and web apps) on the TV home screen, in their order. "
+                    "installed=true marks apps the user added; hidden lists built-in apps that were "
+                    "removed and that restore_app can put back.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "open_app",
      "description": "Open an app from the home screen on the TV, by name (e.g. Netflix, YouTube).",
@@ -79,8 +80,16 @@ TOOLS = [
                     "current=true adds the site that is open on the TV right now.",
      "inputSchema": _obj({"url": {"type": "string"}, "current": {"type": "boolean", "default": False}})},
     {"name": "remove_app",
-     "description": "Remove an app the user added from the TV home screen (built-in apps can't be removed).",
+     "description": "Remove an app from the TV home screen. An app the user added is deleted; "
+                    "a built-in one (Netflix, YouTube, ...) is hidden and restore_app can put it back.",
      "inputSchema": _obj({"name": {"type": "string"}}, ["name"])},
+    {"name": "move_app",
+     "description": "Move an app to another place on the TV home screen. position 1 is the first app.",
+     "inputSchema": _obj({"name": {"type": "string"}, "position": {"type": "integer", "minimum": 1}},
+                         ["name", "position"])},
+    {"name": "restore_app",
+     "description": "Put a hidden built-in app back on the TV home screen. Without a name, all of them.",
+     "inputSchema": _obj({"name": {"type": "string"}})},
     {"name": "open_website",
      "description": "Open any web page full screen in the TV browser (e.g. https://www.netflix.com/search?q=dark).",
      "inputSchema": _obj({"url": {"type": "string"}}, ["url"])},
@@ -182,8 +191,10 @@ def call_tool(name, a):
             raise ValueError("Give level or change")
         return f"Volume is now {round(core.mpv.get('volume') or 0)}"
     if name == "list_apps":
-        return [dict({"name": x["name"], "url": x["url"]}, **({"installed": True, "kind": x.get("kind")}
-                                                           if x.get("installed") else {})) for x in core.load_apps()]
+        return {"apps": [dict({"position": i + 1, "name": x["name"], "url": x["url"]},
+                              **({"installed": True, "kind": x.get("kind")} if x.get("installed") else {}))
+                         for i, x in enumerate(core.load_apps())],
+                "hidden": [x["name"] for x in apps.hidden_apps()]}
     if name == "install_app":
         if a.get("current"):
             url = core.tv.current_url()
@@ -195,7 +206,17 @@ def call_tool(name, a):
         how = "as a web app (PWA)" if app["kind"] == "pwa" else "as a bookmark (the site has no web app manifest)"
         return f"Added {app['name']} to the TV home screen {how}. It opens {app['url']}."
     if name == "remove_app":
-        return f"Removed {apps.remove(a['name'])['name']} from the TV home screen"
+        gone = apps.remove(a["name"])
+        if gone.get("hidden"):
+            return f"Hid {gone['name']} from the TV home screen (restore_app puts it back)"
+        return f"Removed {gone['name']} from the TV home screen"
+    if name == "move_app":
+        app = apps.move(a["name"], a.get("position"))
+        order = ", ".join(x["name"] for x in core.load_apps())
+        return f"Moved {app['name']}. The home screen is now: {order}"
+    if name == "restore_app":
+        back = apps.restore(a.get("name"))
+        return ("Put back " + ", ".join(x["name"] for x in back)) if back else "No built-in apps were hidden"
     if name == "open_app":
         core.open_app(a["name"])
         return f"Opened {a['name']} on the TV"

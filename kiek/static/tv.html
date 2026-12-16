@@ -110,9 +110,9 @@ function tile(cls, { title, sub, badge, color, progress, icon, iconBg, onopen })
   return d;
 }
 
-async function loadApps() {
-  let apps = [];
-  try { apps = await (await fetch('/apps.json')).json(); } catch (e) { return; }
+async function loadApps(list) {
+  let apps = list;
+  if (!apps) try { apps = await (await fetch('/apps.json')).json(); } catch (e) { return; }
   const key = JSON.stringify(apps);
   if (key === appsKey) return;
   appsKey = key;
@@ -198,13 +198,14 @@ function connectLive() {
   es = new EventSource('/api/events');
   es.addEventListener('status', e => { live = true; esDelay = 2000; try { show(JSON.parse(e.data)); } catch (err) {} });
   es.addEventListener('history', e => { try { loadRecent(JSON.parse(e.data).items || []); } catch (err) {} });
+  es.addEventListener('apps', e => { try { loadApps(JSON.parse(e.data).items || []); } catch (err) {} });
   es.onerror = () => {
     live = false;
     if (es.readyState === EventSource.CLOSED) { setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
   };
 }
 loadApps(); loadRecent(); poll(); connectLive();
-setInterval(() => { if (!live) loadRecent(); }, 4000); setInterval(() => { if (!live) poll(); }, 2000); setInterval(loadApps, 10000);
+setInterval(() => { if (!live) loadRecent(); }, 4000); setInterval(() => { if (!live) poll(); }, 2000); setInterval(() => { if (!live) loadApps(); }, 10000);
 window.addEventListener('focus', () => { loadRecent(); poll(); });
 </script>
 </body>

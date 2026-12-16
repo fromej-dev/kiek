@@ -9,6 +9,10 @@ Adding a site ("install") works like "Add to home screen" on a phone:
 Installed apps live in DATA_DIR/installed-apps.json and their icons in
 DATA_DIR/app-icons/, so Kiek updates never touch them. They open full screen
 in the TV browser, just like Netflix. Standard library only.
+
+The home screen layout (the order of all apps, and which built-in apps are
+hidden) lives in DATA_DIR/home-layout.json. Apps it doesn't mention, such as
+a newly added app or a new built-in one after an update, go at the end.
 """
 import base64
 import colorsys
@@ -28,6 +32,7 @@ from urllib.request import Request, urlopen
 from core import DATA_DIR, STATIC
 
 INSTALLED = DATA_DIR / "installed-apps.json"
+LAYOUT = DATA_DIR / "home-layout.json"
 ICON_DIR = DATA_DIR / "app-icons"
 USER_AGENT = ("Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) "
               "Chrome/131.0 Safari/537.36 Kiek/1")
@@ -49,13 +54,18 @@ _lock = threading.Lock()
 
 
 # ---------------------------------------------------------------- storage
+def _builtin_id(a):
+    return str(a.get("id") or re.sub(r"[^a-z0-9]+", "-", a["name"].lower()).strip("-") or "app")
+
+
 def builtin():
-    """The built-in apps (or your own copy in DATA_DIR/apps.json, which replaces them)."""
+    """The built-in apps (or your own copy in DATA_DIR/apps.json, which replaces them), each with an id."""
     for f in (DATA_DIR / "apps.json", STATIC / "apps.json"):
         try:
-            return [a for a in json.loads(f.read_text()) if isinstance(a, dict) and a.get("name") and a.get("url")]
+            items = [a for a in json.loads(f.read_text()) if isinstance(a, dict) and a.get("name") and a.get("url")]
         except Exception:
             continue
+        return [dict(a, id=_builtin_id(a)) for a in items]
     return []
 
 
@@ -74,8 +84,93 @@ def _save(items):
     tmp.replace(INSTALLED)
 
 
-def all_apps():
-    return builtin() + [dict(a, installed=True) for a in installed()]
+def layout():
+    """{"order": [app ids], "hidden": [built-in app ids]}"""
+    try:
+        d = json.loads(LAYOUT.read_text())
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    clean = lambda v: [str(x) for x in v if isinstance(x, str)] if isinstance(v, list) else []  # noqa: E731
+    return {"order": clean(d.get("order")), "hidden": clean(d.get("hidden"))}
+
+
+def _save_layout(d):
+    LAYOUT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LAYOUT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1))
+    tmp.replace(LAYOUT)
+
+
+def all_apps(include_hidden=False):
+    """The home screen apps in their saved order, without hidden built-in ones."""
+    lay = layout()
+    hidden = set(lay["hidden"])
+    items = [a for a in builtin() if include_hidden or a["id"] not in hidden]
+    items += [dict(a, installed=True) for a in installed()]
+    pos = {k: i for i, k in enumerate(lay["order"])}
+    # sorted() is stable: apps the layout doesn't know keep their default order, after the rest
+    return sorted(items, key=lambda a: pos.get(a.get("id"), len(pos)))
+
+
+def hidden_apps():
+    """Built-in apps that were removed from the home screen (and can be put back)."""
+    hidden = layout()["hidden"]
+    return [a for a in builtin() if a["id"] in hidden]
+
+
+def _find(items, key):
+    key = str(key or "").strip()
+    return next((a for a in items if a.get("id") == key), None) or \
+        next((a for a in items if a["name"].lower() == key.lower()), None)
+
+
+def set_order(ids):
+    """Save the home screen order: a list of app ids, first to last."""
+    if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
+        raise ValueError("Give the app ids in their new order")
+    with _lock:
+        known = [a["id"] for a in all_apps(include_hidden=True)]
+        order = list(dict.fromkeys(x for x in ids if x in known))
+        order += [x for x in known if x not in order]  # anything left out keeps its place at the end
+        d = layout()
+        d["order"] = order
+        _save_layout(d)
+    return all_apps()
+
+
+def move(key, position):
+    """Move one app to a place on the home screen (1 = first). Returns the app."""
+    try:
+        position = int(position)
+    except (TypeError, ValueError):
+        raise ValueError("Give the new position as a number (1 = first)") from None
+    with _lock:
+        items = all_apps()
+        app = _find(items, key)
+        if not app:
+            raise ValueError(f"No app called {key!r} on the home screen")
+        ids = [a["id"] for a in items if a is not app]
+        ids.insert(max(0, min(len(ids), position - 1)), app["id"])
+    set_order(ids)
+    return app
+
+
+def restore(key=None):
+    """Put hidden built-in apps back on the home screen: one (by id or name) or, without a key, all."""
+    with _lock:
+        d = layout()
+        if key:
+            app = _find(hidden_apps(), key)
+            if not app:
+                raise ValueError(f"{key!r} isn't a hidden built-in app")
+            back = [app]
+        else:
+            back = hidden_apps()
+        d["hidden"] = [x for x in d["hidden"] if x not in {a["id"] for a in back}]
+        _save_layout(d)
+    return back
 
 
 def browser_hosts():
@@ -99,18 +194,23 @@ def icon_file(name):
 
 
 def remove(key):
-    """Remove an installed app by id or name. Built-in apps can't be removed this way."""
+    """Remove an app by id or name. An added app is deleted; a built-in one is hidden
+    (restore() puts it back)."""
     key = str(key or "").strip()
     if not key:
         raise ValueError("Say which app to remove")
     with _lock:
         items = installed()
-        hit = next((a for a in items if a.get("id") == key), None) or \
-            next((a for a in items if a["name"].lower() == key.lower()), None)
+        hit = _find(items, key)
         if not hit:
-            if any(a["name"].lower() == key.lower() for a in builtin()):
-                raise ValueError(f"{key} is a built-in app and can't be removed here")
-            raise ValueError(f"No added app called {key!r}")
+            app = _find(builtin(), key)
+            if not app:
+                raise ValueError(f"No app called {key!r}")
+            d = layout()
+            if app["id"] not in d["hidden"]:
+                d["hidden"].append(app["id"])
+                _save_layout(d)
+            return dict(app, hidden=True)
         _save([a for a in items if a is not hit])
     icon = hit.get("icon", "")
     if icon.startswith("/app-icons/"):

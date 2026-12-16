@@ -26,7 +26,7 @@ from tvinput import TvInput
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -440,10 +440,10 @@ def save_position():
         _last_seen[0] = None  # newer than what the watcher has
 
 
-def load_apps():
-    """Built-in apps plus the ones you added (see apps.py)."""
+def load_apps(include_hidden=False):
+    """The home screen apps in their saved order: built-in ones plus the ones you added (see apps.py)."""
     import apps
-    return apps.all_apps()
+    return apps.all_apps(include_hidden)
 
 
 # ---------------------------------------------------------------- what's on screen
@@ -677,7 +677,7 @@ def play_history(index, from_start=False):
 
 
 def open_app(name):
-    apps = load_apps()
+    apps = load_apps(include_hidden=True)  # a hidden built-in app still opens by name
     key = name.strip().lower()
     app = next((a for a in apps if a["name"].lower() == key or a.get("id") == key), None) or \
         next((a for a in apps if key in a["name"].lower()), None)
