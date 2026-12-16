@@ -248,6 +248,7 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.4A8 8 0 0 1 12.3 2z"/></symbol>
   <symbol id="i-subs" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
@@ -414,6 +415,8 @@
     <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg>Get</a></div>
   <div class="rowline hide" id="openAppRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Have the Kiek app?</div><div class="v">Connect it to this TV</div></div>
     <a class="pill" id="openApp" href="#" style="text-decoration:none">Open app</a></div>
+  <div class="rowline"><div class="ic"><svg class="i"><use href="#i-moon"/></svg></div><div class="grow"><div class="k">Sleep timer</div><div class="v" id="setSleep">Off</div>
+    <div class="pills"><button class="pill" onclick="setSleep(0)">Off</button><button class="pill" onclick="setSleep(15)">15 min</button><button class="pill" onclick="setSleep(30)">30 min</button><button class="pill" onclick="setSleep(60)">1 h</button><button class="pill" onclick="setSleep(90)">1.5 h</button></div></div></div>
   <div class="btnrow"><button class="btn primary" onclick="checkUpdate()"><svg class="i"><use href="#i-refresh"/></svg>Check for updates</button></div>
 </div>
 
@@ -723,6 +726,7 @@ async function loadSettings() {
   $('changeTv').classList.toggle('hide', !APP);
   $('cecRow').classList.toggle('hide', !S.cec);
   if (S.cec) $('cecState').textContent = S.tv_power ? 'The TV is ' + S.tv_power : 'On/off from here';
+  showSleep(S.sleep_at);
   try {
     const u = await (await fetch('/api/update', { headers: hdr() })).json();
     $('setVer').textContent = u.version || 'unknown';
@@ -746,6 +750,14 @@ async function tvPower(action) {
   buzz('confirm');
   const j = await post('/api/tv_power', { action });
   if (j.ok) { $('cecState').textContent = 'The TV is ' + j.power; toast(action === 'on' ? 'Turning the TV on' : 'Turning the TV off'); }
+}
+function showSleep(at) {
+  $('setSleep').textContent = at ? 'Stops at ' + new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Off';
+}
+async function setSleep(min) {
+  buzz();
+  const j = await post('/api/sleep', { minutes: min });
+  if (j.ok) { S.sleep_at = j.sleep_at; showSleep(j.sleep_at); toast(min ? 'Sleep timer set' : 'Sleep timer off'); }
 }
 async function checkUpdate() {
   buzz('confirm');
@@ -850,6 +862,7 @@ $('vol').addEventListener('change', async () => { await post('/api/control', { a
 // ------------------------------------------------------------------ render
 function render(s) {
   S = s;
+  showSleep(s.sleep_at);
   $('skeleton').classList.add('hide');
   const sc = s.screen, playing = s.player_ready && !s.idle;
   const chip = $('chip');

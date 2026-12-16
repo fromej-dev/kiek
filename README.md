@@ -69,7 +69,7 @@ What you get:
 - **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
 - **Haptics:** every button gives a small tap you can feel.
-- **Settings (gear icon):** the TV's address and version, update checks, a link to the newest app, and **Change TV**.
+- **Settings (gear icon):** the TV's address and version, a sleep timer, update checks, a link to the newest app, and **Change TV**.
 
 No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen** gives you the same remote, but without the Share menu or volume buttons.
 
@@ -89,10 +89,13 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 | Media browser | Apps, recently played, **Search YouTube** (Home Assistant 2025.2 or newer), and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
+| `update.kiek_…_software` | Shows when a new Kiek version is on GitHub (checked every 12 hours) and installs it |
 | `kiek.youtube_search` | Plays the top YouTube result for a search |
 | `kiek.open_app` / `kiek.open_url` | Opens an app or any web page on the TV |
 | `kiek.type_text` | Types into the TV browser (e.g. a Netflix search box) |
 | `kiek.go_home` | Stops and shows the home screen |
+| `kiek.sleep_timer` | Stops playing after `minutes` (fades out the last 30 s); `0` turns it off |
+| Diagnostics | **Download diagnostics** on the device page (the password is left out) |
 
 **Ideas for automations:**
 
@@ -186,7 +189,7 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
 
@@ -323,5 +326,6 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `GET /api/info` | name, version, device id, `auth` (whether a password is needed) and `cec` (whether HDMI-CEC works); no password needed |
 | `POST /api/tv_power` | `{"action": "on" \| "off" \| "status"}`: TV power over HDMI-CEC; `GET` = status |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
-| `GET /api/update`, `POST /api/update` | update status; start an update check |
+| `GET /api/update`, `POST /api/update` | update status (`latest` = newest version found); start an update, or `{"check_only": true}` to only look for one |
+| `POST /api/sleep` | `{"minutes"}`: stop playing and go home after that long (`0` cancels); `/api/status` then has `sleep_at` |
 | `POST /mcp` | MCP (Streamable HTTP) |

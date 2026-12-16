@@ -11,7 +11,7 @@ from .api import KiekAuthError, KiekClient, KiekError
 from .const import CONF_TOKEN, DEFAULT_PORT
 from .coordinator import KiekCoordinator
 
-PLATFORMS = [Platform.MEDIA_PLAYER, Platform.REMOTE, Platform.BUTTON]
+PLATFORMS = [Platform.MEDIA_PLAYER, Platform.REMOTE, Platform.BUTTON, Platform.UPDATE]
 
 type KiekConfigEntry = ConfigEntry[KiekCoordinator]
 

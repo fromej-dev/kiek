@@ -4,6 +4,7 @@ Served by the Pi at /mcp (Streamable HTTP, JSON responses). Claude Code can
 connect to it directly; Claude Desktop connects through kiek_mcp_bridge.py.
 """
 import json
+import time
 
 import core
 
@@ -95,8 +96,14 @@ TOOLS = [
     {"name": "update_kiek",
      "description": "Make the Pi check its git repository for a new Kiek version and install it. "
                     "If there is one, Kiek restarts (about a minute) and rolls back by itself if the new "
-                    "version doesn't start. Call get_update_status afterwards to see the result.",
-     "inputSchema": _obj({})},
+                    "version doesn't start. Call get_update_status afterwards to see the result. "
+                    "check_only=true only looks for a new version (get_update_status then shows latest "
+                    "and update_available) without installing it.",
+     "inputSchema": _obj({"check_only": {"type": "boolean", "default": False}})},
+    {"name": "sleep_timer",
+     "description": "Sleep timer: after this many minutes the TV fades out the player, stops playback and shows the "
+                    "home screen. 0 cancels the timer. get_status shows when it goes off (sleep_at).",
+     "inputSchema": _obj({"minutes": {"type": "number", "minimum": 0, "maximum": 1440}}, ["minutes"])},
     {"name": "tv_power",
      "description": "Switch the TV itself on or off (standby) over HDMI-CEC, or ask whether it is on. "
                     "'on' also switches the TV's input to the Pi. Only works if the TV has CEC turned on.",
@@ -111,6 +118,8 @@ _CONTROL = {"previous": "prev", "subtitles": "subs", "audio_track": "audio", "cl
 
 def _summary(s):
     out = {"screen": s.get("screen")}
+    if s.get("sleep_at"):
+        out["sleep_at"] = time.strftime("%H:%M", time.localtime(s["sleep_at"]))
     if s.get("web_url"):
         out["website"] = s["web_url"]
     if s.get("player_ready") and not s.get("idle"):
@@ -194,6 +203,9 @@ def call_tool(name, a):
     if name == "get_update_status":
         return core.update_status()
     if name == "update_kiek":
+        if a.get("check_only"):
+            core.request_update(check_only=True)
+            return "Looking for a new version (nothing is installed). Ask get_update_status in a few seconds."
         core.request_update()
         return "Update check started. If there is a new version, Kiek restarts within a minute; ask get_update_status after that."
     if name == "tv_power":
@@ -206,6 +218,11 @@ def call_tool(name, a):
             raise ValueError("action must be on, off or status")
         c.request(action)
         return "Turning the TV on and switching to the Pi" if action == "on" else "Turning the TV off"
+    if name == "sleep_timer":
+        at = core.sleep_timer.set(a.get("minutes", 0))
+        if not at:
+            return "Sleep timer off"
+        return f"The TV stops at {time.strftime('%H:%M', time.localtime(at))} ({round((at - time.time()) / 60)} min from now)"
     if name == "type_text":
         skipped = core.tv_input.type(a["text"])
         if a.get("enter"):
