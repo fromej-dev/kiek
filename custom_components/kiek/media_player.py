@@ -18,6 +18,10 @@ from homeassistant.components.media_player import (
     MediaType,
     async_process_play_media_url,
 )
+try:  # Home Assistant 2025.2+: search in the media browser and for voice assistants
+    from homeassistant.components.media_player import SearchMedia, SearchMediaQuery
+except ImportError:  # older Home Assistant: no search
+    SearchMedia = SearchMediaQuery = None
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_platform
@@ -44,8 +48,12 @@ SUPPORT = (
     | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.BROWSE_MEDIA
 )
+CAN_SEARCH = SearchMedia is not None and hasattr(MediaPlayerEntityFeature, "SEARCH_MEDIA")
+if CAN_SEARCH:
+    SUPPORT |= MediaPlayerEntityFeature.SEARCH_MEDIA
 APPS_ID = "kiek://apps"
 RECENT_ID = "kiek://recent"
+YOUTUBE_ID = "kiek://youtube"
 
 
 def _media_filter(item: BrowseMedia) -> bool:
@@ -67,23 +75,38 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
         "type_text", {vol.Required("text"): cv.string, vol.Optional("enter", default=False): cv.boolean}, "async_type_text"
     )
     platform.async_register_entity_service("go_home", {}, "async_go_home")
+    platform.async_register_entity_service(
+        "sleep_timer", {vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1440))},
+        "async_sleep_timer",
+    )
 
 
 class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     _attr_name = None  # the device name
     _attr_device_class = MediaPlayerDeviceClass.TV
-    _attr_supported_features = SUPPORT
     _attr_media_image_remotely_accessible = True
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "media")
-        self._last_pos = None
+        self._last_pos = None  # (position, paused) of the last update
         self._pos_at = None
 
     # ------------------------------------------------------------ state
     @property
     def _s(self) -> dict:
         return self.coordinator.data or {}
+
+    @property
+    def _cec(self) -> bool:
+        """The Pi can switch the TV on and off over HDMI-CEC."""
+        cec = self._s.get("cec")
+        return bool(self.coordinator.info.get("cec") if cec is None else cec)
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        if self._cec:
+            return SUPPORT | MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
+        return SUPPORT
 
     @property
     def _playing(self) -> bool:
@@ -93,6 +116,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     def state(self) -> MediaPlayerState:
         if self._playing:
             return MediaPlayerState.PAUSED if self._s.get("paused") else MediaPlayerState.PLAYING
+        if self._cec and self._s.get("tv_power") == "standby":
+            return MediaPlayerState.OFF
         if self._s.get("screen") == "web":
             return MediaPlayerState.ON
         return MediaPlayerState.IDLE
@@ -104,6 +129,25 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             if host and (host == app_host or host.endswith("." + app_host) or app_host.endswith("." + host)):
                 return app["name"]
         return host or None
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        # Sound mode = the audio track, only offered when the video has more than one
+        if len(self._audio_tracks) > 1:
+            return SUPPORT | MediaPlayerEntityFeature.SELECT_SOUND_MODE
+        return SUPPORT
+
+    @property
+    def _audio_tracks(self) -> list[dict]:
+        return ((self._s.get("tracks") or {}).get("audio") or []) if self._playing else []
+
+    @property
+    def sound_mode(self) -> str | None:
+        return next((t["label"] for t in self._audio_tracks if t.get("selected")), None)
+
+    @property
+    def sound_mode_list(self) -> list[str] | None:
+        return [t["label"] for t in self._audio_tracks] or None
 
     @property
     def source(self) -> str | None:
@@ -158,7 +202,10 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        pos = self._s.get("position")
+        # Each update carries a freshly read position. Home Assistant counts forward
+        # from media_position_updated_at, so restamp it whenever the position or the
+        # pause state changes (also on resume, when the position itself is unchanged).
+        pos = (self._s.get("position"), bool(self._s.get("paused")))
         if pos != self._last_pos:
             self._last_pos, self._pos_at = pos, dt_util.utcnow()
         super()._handle_coordinator_update()
@@ -169,6 +216,12 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             await self._run(coro)
         except KiekError as err:
             raise HomeAssistantError(str(err)) from err
+
+    async def async_turn_on(self) -> None:
+        await self._do(self.client.tv_power("on"))
+
+    async def async_turn_off(self) -> None:
+        await self._do(self.client.tv_power("off"))
 
     async def async_media_play(self) -> None:
         await self._do(self.client.control("play"))
@@ -201,6 +254,12 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         if bool(self._s.get("muted")) != mute:
             await self._do(self.client.control("mute"))
 
+    async def async_select_sound_mode(self, sound_mode: str) -> None:
+        track = next((t for t in self._audio_tracks if t["label"] == sound_mode), None)
+        if track is None:
+            raise HomeAssistantError(f"No audio track called {sound_mode!r}")
+        await self._do(self.client.control("set_audio", track["id"]))
+
     async def async_clear_playlist(self) -> None:
         await self._do(self.client.control("clear"))
 
@@ -232,15 +291,19 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         if media_content_id and media_source.is_media_source_id(media_content_id):
             return await media_source.async_browse_media(self.hass, media_content_id, content_filter=_media_filter)
         if media_content_id == APPS_ID:
+            await self.coordinator.async_refresh_apps()
             return BrowseMedia(
                 media_class=MediaClass.DIRECTORY, media_content_id=APPS_ID, media_content_type="apps",
                 title="Apps", can_play=False, can_expand=True, children_media_class=MediaClass.APP,
                 children=[
                     BrowseMedia(media_class=MediaClass.APP, media_content_id=f"{APPS_ID}/{quote(a['name'])}",
-                                media_content_type="app", title=a["name"], can_play=True, can_expand=False)
+                                media_content_type="app", title=a["name"], can_play=True, can_expand=False,
+                                thumbnail=self.client.base + a["icon"] if str(a.get("icon", "")).startswith("/") else None)
                     for a in self.coordinator.apps
                 ],
             )
+        if media_content_id == YOUTUBE_ID:
+            return self._youtube_folder([])
         if media_content_id == RECENT_ID:
             try:
                 items = await self.client.history()
@@ -263,6 +326,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             BrowseMedia(media_class=MediaClass.DIRECTORY, media_content_id=RECENT_ID, media_content_type="recent",
                         title="Recently played", can_play=False, can_expand=True),
         ]
+        if CAN_SEARCH:
+            children.append(self._youtube_folder(None))
         try:
             ha_media = await media_source.async_browse_media(self.hass, None, content_filter=_media_filter)
             if ha_media.children:
@@ -273,6 +338,30 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             media_class=MediaClass.DIRECTORY, media_content_id="kiek://root", media_content_type="",
             title="Kiek", can_play=False, can_expand=True, children=children,
         )
+
+    @staticmethod
+    def _youtube_folder(children: list[BrowseMedia] | None) -> BrowseMedia:
+        """The YouTube folder: the media browser shows a search box for it."""
+        kwargs = dict(media_class=MediaClass.DIRECTORY, media_content_id=YOUTUBE_ID, media_content_type="youtube",
+                      title="Search YouTube", can_play=False, can_expand=True, children=children,
+                      children_media_class=MediaClass.VIDEO)
+        try:
+            return BrowseMedia(**kwargs, can_search=True, search_media_classes=[MediaClass.VIDEO])
+        except TypeError:  # Home Assistant without search boxes in the media browser
+            return BrowseMedia(**kwargs)
+
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Search YouTube; results play with play_media (the media id is the video link)."""
+        try:
+            results = await self.client.youtube_results(query.search_query, 10)
+        except KiekError as err:
+            raise HomeAssistantError(str(err)) from err
+        return SearchMedia(result=[
+            BrowseMedia(media_class=MediaClass.VIDEO, media_content_id=r["url"], media_content_type=MediaType.VIDEO,
+                        title=" - ".join(x for x in (r.get("title"), r.get("channel")) if x) or r["url"],
+                        can_play=True, can_expand=False, thumbnail=r.get("thumb"))
+            for r in results
+        ])
 
     # ------------------------------------------------------------ extra actions
     async def async_youtube_search(self, query: str, enqueue: str = "play") -> None:
@@ -289,3 +378,6 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     async def async_go_home(self) -> None:
         await self._do(self.client.home())
+
+    async def async_sleep_timer(self, minutes: float) -> None:
+        await self._do(self.client.sleep_timer(minutes))

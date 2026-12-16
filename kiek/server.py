@@ -4,9 +4,11 @@
 - /        phone remote page
 - /tv      the TV home screen (shown on the TV itself)
 - /api/*   the API used by the remote page, the TV page and the Android app
+           (/api/events pushes live status as Server-Sent Events)
 - /mcp     an MCP server so Claude can control the TV
 Standard library only.
 """
+import hmac
 import json
 import re
 import shutil
@@ -14,9 +16,11 @@ import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import apps
 import core
+import events
 import mcp_tools
 from core import STATIC, TOKEN, UPLOAD_DIR
 
@@ -32,12 +36,13 @@ STATIC_FILES = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Kiek/1.2"
+    server_version = f"Kiek/{core.APP_VERSION}"
 
     def log_message(self, fmt, *args):
-        if self.path.startswith(("/api/status", "/api/input", "/api/history")):
+        if self.path.startswith(("/api/status", "/api/input", "/api/history", "/api/events")):
             return
-        super().log_message(fmt, *args)
+        # never write a password from an old-style ?token= link to the log
+        super().log_message(fmt, *(re.sub(r"token=[^&\s]+", "token=***", str(a)) for a in args))
 
     def _send(self, code, body=b"", ctype="application/json", headers=None):
         if isinstance(body, (dict, list)):
@@ -61,10 +66,12 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self):
         if not TOKEN or self._local():
             return True
-        q = parse_qs(urlparse(self.path).query)
         auth = self.headers.get("Authorization", "")
-        return (self.headers.get("X-Kiek-Token") == TOKEN or q.get("token", [""])[0] == TOKEN
-                or auth == f"Bearer {TOKEN}")
+        given = (self.headers.get("X-Kiek-Token")
+                 or (auth[7:].strip() if auth[:7].lower() == "bearer " else "")
+                 # old links (?token=...); new links put it after the # so it never reaches the server or its logs
+                 or parse_qs(urlparse(self.path).query).get("token", [""])[0])
+        return hmac.compare_digest(given.encode(), TOKEN.encode())
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -85,20 +92,40 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), ctype) if f.exists() else self._send(404, "missing", "text/plain")
         if path == "/apps.json":
             return self._send(200, core.load_apps())
+        if path.startswith("/app-icons/"):
+            found = apps.icon_file(path.rsplit("/", 1)[-1])
+            if not found:
+                return self._send(404, "missing", "text/plain")
+            return self._send(200, found[0].read_bytes(), found[1], {
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
         if path == "/mcp":
             return self._send(405, {"error": "Use POST"}, headers={"Allow": "POST"})
         if path == "/api/info":
             return self._send(200, {"ok": True, "name": "Kiek", "version": core.version(),
+                                    "app_version": core.APP_VERSION,
                                     "id": core.device_id(), "hostname": socket.gethostname(),
-                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
+                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}",
+                                    "auth": bool(TOKEN), "cec": core.cec.state()["cec"]})
         if not self._authorized():
             return self._send(401, {"ok": False, "error": "bad token"})
         if path == "/api/status":
-            return self._send(200, core.status())
+            s = dict(core.status(), **core.cec.state())
+            if self._local():  # the TV page: its QR code pairs a phone in one scan
+                s["pair_url"] = s["address"] + (f"/#token={quote(TOKEN, safe='')}" if TOKEN else "/")
+                s["token"] = TOKEN
+            return self._send(200, s)
+        if path == "/api/events":
+            return events.stream(self)
         if path == "/api/history":
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":
             return self._send(200, dict(core.update_status(), ok=True))
+        if path == "/api/youtube/search":
+            q = parse_qs(urlparse(self.path).query)
+            return self._youtube_results((q.get("query") or q.get("q") or [""])[0], (q.get("limit") or [10])[0])
+        if path == "/api/tv_power":
+            return self._tv_power("status")
         self._send(404, {"ok": False, "error": "not found"})
 
     # ------------------------------------------------------------ POST
@@ -116,8 +143,10 @@ class Handler(BaseHTTPRequestHandler):
                 url = core.extract_url(data.get("url") or data.get("text") or "")
                 if not url:
                     return self._send(400, {"ok": False, "error": "No link found in what you sent"})
-                where = core.cast_link(url, data.get("mode", "now"))
+                where = core.cast_link(url, data.get("mode", "now"), data.get("resume", True) is not False)
                 return self._send(200, {"ok": True, "url": url, "screen": where})
+            if path == "/api/youtube/search":
+                return self._youtube_results(data.get("query") or data.get("q") or "", data.get("limit", 10))
             if path == "/api/youtube":
                 q = str(data.get("query", "")).strip()
                 if not q:
@@ -137,6 +166,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/app":
                 core.open_app(data.get("name", ""))
                 return self._send(200, {"ok": True})
+            if path == "/api/apps/install":
+                return self._install_app(data)
+            if path == "/api/apps/remove":
+                gone = apps.remove(data.get("id") or data.get("name"))
+                return self._send(200, {"ok": True, "removed": gone["name"]})
             if path == "/api/home":
                 core.go_home()
                 return self._send(200, {"ok": True})
@@ -144,13 +178,21 @@ class Handler(BaseHTTPRequestHandler):
                 core.tv_key(str(data.get("key", "")).lower())
                 return self._send(200, {"ok": True})
             if path == "/api/history/play":
-                where = core.play_history(int(data.get("index", -1)))
+                where = core.play_history(int(data.get("index", -1)), bool(data.get("from_start")))
                 return self._send(200, {"ok": True, "screen": where})
             if path == "/api/input":
                 return self._input(data)
+            if path == "/api/tv_power":
+                return self._tv_power(str(data.get("action", "status")))
             if path == "/api/update":
+                if data.get("check_only"):
+                    core.request_update(check_only=True)
+                    return self._send(200, {"ok": True, "message": "Checking for a new version (nothing is installed)."})
                 core.request_update()
                 return self._send(200, {"ok": True, "message": "Checking for updates. If there is one, Kiek restarts in about a minute."})
+            if path == "/api/sleep":
+                at = core.sleep_timer.set(data.get("minutes", 0))
+                return self._send(200, {"ok": True, "sleep_at": int(at) if at else None})
         except (ConnectionError, FileNotFoundError, socket.timeout):
             return self._send(503, {"ok": False, "error": "The player is still starting, try again in a moment"})
         except OSError as e:
@@ -158,6 +200,56 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._send(400, {"ok": False, "error": str(e)})
         self._send(404, {"ok": False, "error": "not found"})
+
+    def _youtube_results(self, query, limit):
+        """YouTube search results without playing anything (for the result picker)."""
+        try:
+            limit = int(limit or 10)
+        except (TypeError, ValueError):
+            return self._send(400, {"ok": False, "error": "limit must be a number"})
+        try:
+            results = core.youtube_results(query, limit)
+        except ValueError as e:
+            return self._send(400, {"ok": False, "error": str(e)})
+        except RuntimeError as e:
+            return self._send(502, {"ok": False, "error": str(e)})
+        return self._send(200, {"ok": True, "query": query, "results": results})
+
+    def _tv_power(self, action):
+        """HDMI-CEC: on/off run in the background (they can take seconds); status asks the TV."""
+        c = core.cec
+        if action not in ("on", "off", "status"):
+            return self._send(400, {"ok": False, "error": "action must be on, off or status"})
+        if not c.state()["cec"]:
+            return self._send(409, {"ok": False, "cec": False,
+                                    "error": "HDMI-CEC isn't available on the Pi (see README)"})
+        if action == "status":
+            return self._send(200, {"ok": True, "cec": True, "power": c.query_power() or "unknown"})
+        c.request(action)
+        return self._send(200, {"ok": True, "cec": True, "power": "on" if action == "on" else "standby"})
+
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        if not self._authorized():
+            return self._send(401, {"ok": False, "error": "bad token"})
+        if path.startswith("/api/apps/"):
+            try:
+                gone = apps.remove(unquote(path[len("/api/apps/"):]))
+                return self._send(200, {"ok": True, "removed": gone["name"]})
+            except ValueError as e:
+                return self._send(404, {"ok": False, "error": str(e)})
+        self._send(404, {"ok": False, "error": "not found"})
+
+    def _install_app(self, data):
+        """Add a site to the home screen: a PWA when it has a manifest, else a bookmark."""
+        if data.get("current"):
+            url = core.tv.current_url()
+            if not url or url.startswith(core.HOME_URL):
+                return self._send(400, {"ok": False, "error": "There's no website open on the TV"})
+        else:
+            url = core.extract_url(data.get("url") or data.get("text") or "") or str(data.get("url") or "").strip()
+        app = apps.install(url)
+        return self._send(200, {"ok": True, "kind": app["kind"], "app": app})
 
     def _input(self, d):
         if not core.tv.enabled:
@@ -188,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": "empty upload"})
         if length > shutil.disk_usage(UPLOAD_DIR).free - 500 * 1024 * 1024:
             return self._send(507, {"ok": False, "error": "Not enough space on the Pi"})
-        dest = UPLOAD_DIR / f"{int(time.time())}_{name}"
+        dest = UPLOAD_DIR / f"{time.time_ns()}_{name}"  # ns: two uploads in the same second don't clash
         remaining = length
         with open(dest, "wb") as f:
             while remaining > 0:
@@ -209,7 +301,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin:  # block web pages from other sites (DNS rebinding)
             host = urlparse(origin).hostname or ""
-            if host not in ("localhost", "127.0.0.1", (self.headers.get("Host") or "").split(":")[0]):
+            own = urlparse("//" + (self.headers.get("Host") or "")).hostname or ""  # handles [::1]:8080 too
+            if host not in ("localhost", "127.0.0.1", "::1", own):
                 return self._send(403, {"error": "origin not allowed"})
         if not self._authorized():
             return self._send(401, {"error": "bad token"}, headers={"WWW-Authenticate": "Bearer"})

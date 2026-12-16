@@ -12,12 +12,16 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 URL = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("KIEK_URL", "http://kiek.local:8080/mcp"))
+URL, _, FRAGMENT = URL.partition("#")  # the TV's QR link: http://<pi>:8080/#token=...
 if not URL.rstrip("/").endswith("/mcp"):
     URL = URL.rstrip("/") + "/mcp"
 TOKEN = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("KIEK_TOKEN", "")
+if not TOKEN and FRAGMENT.startswith("token="):
+    TOKEN = urllib.parse.unquote(FRAGMENT[6:].split("&")[0])
 
 
 def log(*a):

@@ -48,25 +48,28 @@ Variations:
 
 - TV on the other HDMI port: `sudo HDMI_PORT=1 ./install.sh`
 - Player only, without home screen or Netflix: `sudo SKIP_TV_BROWSER=1 ./install.sh`
+- No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
 
-After the reboot the TV shows the home screen, with the remote's address and a QR code in the bottom-right corner.
+After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
 
 ## The Android app
 
 The app is built by GitHub from the `android/` folder. The newest version is always at **https://github.com/fromej-dev/kiek/releases/download/app-latest/Kiek.apk**. The remote page also links to it under **Settings & updates**.
 
 1. Open the release page on your phone and tap **Kiek.apk**. Allow installing from your browser when Android asks.
-2. Open **Kiek**. It finds the TV on your Wi-Fi by itself. If it doesn't, type the address shown on the TV.
+2. Open **Kiek**. It finds the TV on your Wi-Fi by itself and asks for the password shown on the TV. If it can't find the TV, type the address and password shown on the TV (or paste the link from the QR code).
+
+Already opened the remote in your phone's browser by scanning the QR code? Tap **Settings → Open app** there to hand the address and password to the app.
 
 What you get:
 
-- **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
-- **Cast tab:** paste a link with one tap, search YouTube, send a photo, video or song from the phone, and manage what's up next.
-- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again.
-- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
+- **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls, plus **Subtitles** and **Audio** choosers when the video has tracks to pick from. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
+- **Cast tab:** paste a link with one tap, search YouTube and pick from the results (tap to play, or add it next or to the queue), send a photo, video or song from the phone, and manage what's up next.
+- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again. Videos you stopped halfway show a progress bar and **Resume from 12:34**; **From start** plays them from the beginning. **Add app** puts any website on the TV's home screen (see [Add your own apps](#add-your-own-apps-pwas)).
+- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing. **Add to TV home screen** turns the shared website into an app on the TV.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
 - **Haptics:** every button gives a small tap you can feel.
-- **Settings (gear icon):** the TV's address and version, update checks, a link to the newest app, and **Change TV**.
+- **Settings (gear icon):** the TV's address and version, a sleep timer, update checks, a link to the newest app, and **Change TV**.
 
 No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen** gives you the same remote, but without the Share menu or volume buttons.
 
@@ -82,14 +85,17 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 
 | Entity / action | What it does |
 |---|---|
-| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
-| Media browser | Apps, recently played, and your Home Assistant media (local media, cameras, text-to-speech) |
+| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …). **Turn on/off** switches the TV itself, if HDMI-CEC works (see below). **Sound mode** = the audio track, when a video has more than one |
+| Media browser | Apps, recently played, **Search YouTube** (Home Assistant 2025.2 or newer), and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
+| `update.kiek_…_software` | Shows when a new Kiek version is on GitHub (checked every 12 hours) and installs it |
 | `kiek.youtube_search` | Plays the top YouTube result for a search |
 | `kiek.open_app` / `kiek.open_url` | Opens an app or any web page on the TV |
 | `kiek.type_text` | Types into the TV browser (e.g. a Netflix search box) |
 | `kiek.go_home` | Stops and shows the home screen |
+| `kiek.sleep_timer` | Stops playing after `minutes` (fades out the last 30 s); `0` turns it off |
+| Diagnostics | **Download diagnostics** on the device page (the password is left out) |
 
 **Ideas for automations:**
 
@@ -144,8 +150,21 @@ Text-to-speech and camera streams are played by the Pi from Home Assistant's own
 ## The TV home screen
 
 - **Apps** come from `/opt/kiek/static/apps.json`. To change them for good, copy that file to `~/.kiek/apps.json` on the Pi and edit the copy. Updates don't touch your copy. Each app needs a `name`, a `url` and optionally a `color`.
-- **Recent** shows the last 30 things you played. Select one to play it again.
+- **Apps you add** yourself (below) appear after the built-in ones, with their own icon and colour.
+- **Recent** shows the last 30 things you played. Select one to play it again. Videos longer than 3 minutes continue where you stopped them (a bar on the tile shows how far you got); casting the same link again resumes too.
 - Use the arrows and OK on the remote. Home always comes back here and stops what's playing. Back leaves the player or goes back a page.
+
+### Add your own apps (PWAs)
+
+Any website can go on the home screen, like "Add to home screen" on a phone:
+
+- **Remote page:** Library → **Add app**, then type or paste the address, or tap the **Add** button with the site's name to add the website that's open on the TV right now.
+- **Android:** share a link and pick **Add to TV home screen**.
+- **Claude:** "add squoosh.app to the TV".
+
+If the site is a web app (PWA, it has a web app manifest), Kiek uses the app's own name, start page, icon and colours. Other sites become a bookmark with the page title and the site's best icon. Added apps open full screen in the TV browser, and links to their site open there too (except YouTube, Vimeo and Twitch, which keep playing in the player). To remove one, long-press it in the Library tab, or tap **Edit**, then the ×. Built-in apps stay.
+
+Added apps are kept in `~/.kiek/installed-apps.json` and their icons in `~/.kiek/app-icons/`, so updates don't touch them. Home Assistant picks them up as sources within five minutes.
 
 ## Netflix
 
@@ -181,11 +200,25 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 }
 ```
 
-On Windows, use `"command": "python"` and a Windows path. If you set a password (see below), add it as a third item in `args`.
+On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; play the top YouTube result for a search; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps and remove them; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
+
+## HDMI-CEC (TV power and the TV's own remote)
+
+Over the HDMI cable, Kiek can:
+
+- **Wake the TV and switch it to the Pi** when you cast something or open an app.
+- **Turn the TV on or off:** in the remote's Settings, from Home Assistant (the media player's on/off) and from Claude.
+- **Listen to the TV's own remote:** arrows, OK, back, home/menu, play, pause, stop, fast-forward and rewind control Kiek, just like the phone remote. Select the Pi as the input first.
+
+You need to **turn on CEC in the TV's settings**. Every brand has its own name for it: Anynet+ (Samsung), Bravia Sync (Sony), SimpLink (LG), EasyLink (Philips), Viera Link (Panasonic), Regza Link (Toshiba), CEC or HDMI control on most others. Some TVs also need "auto power on" or "device auto power" turned on.
+
+The installer adds `cec-ctl` (package `v4l-utils`) and uses `/dev/cec0` for HDMI0 or `/dev/cec1` for HDMI1, following `HDMI_PORT`. Without a working CEC connection, everything else keeps working and the on/off buttons stay hidden.
+
+To check it by hand: `cec-ctl -d /dev/cec0 --playback -o Kiek` then `cec-ctl -d /dev/cec0 -S` lists the devices on the HDMI bus. If the TV isn't listed, CEC is off on the TV or the cable doesn't carry it.
 
 ## Updates (over the air)
 
@@ -206,6 +239,32 @@ If you make the repository private, the Pi needs a read-only token in the URL (`
 
 To turn off the nightly check, set `KIEK_AUTO_UPDATE=0` in `/etc/default/kiek`, then run `sudo ./install.sh` again.
 
+### Signing the Android app (maintainers)
+
+Out of the box the APK is signed with `android/app/kiek-debug.keystore`, which is public in this repository. Anyone could use it to sign an APK that Android installs as an "update" over the real app. To sign with your own private key instead:
+
+1. Make a keystore on your computer (pick your own passwords and keep the file safe; losing it means users must reinstall again):
+
+   ```sh
+   keytool -genkeypair -v -keystore kiek-release.keystore -alias kiek \
+     -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12
+   ```
+
+2. In GitHub, go to **Settings → Secrets and variables → Actions** and add four repository secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `KIEK_KEYSTORE_BASE64` | output of `base64 -w0 kiek-release.keystore` (macOS: `base64 -i kiek-release.keystore`) |
+   | `KIEK_KEYSTORE_PASSWORD` | the keystore password |
+   | `KIEK_KEY_ALIAS` | `kiek` (the `-alias` you used) |
+   | `KIEK_KEY_PASSWORD` | the key password (with PKCS12 this is the same as the keystore password) |
+
+3. Run the **Android app** workflow again. Its log no longer shows the "signed with the public key" warning.
+
+**One-time consequence:** Android only installs an update that is signed with the same key. The first APK signed with the new key will not install over the old one, so every user must uninstall Kiek once and install the new APK (the app's settings are lost; it finds the TV again by itself). After that, updates install over each other as before.
+
+Without the secrets the workflow, and local builds, keep using the committed key.
+
 ## Settings
 
 All settings live in `/etc/default/kiek`. After changing one, run `sudo systemctl restart kiek`.
@@ -214,16 +273,24 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 |---|---|---|
 | `KIEK_PORT` | 8080 | Port for the remote, the app and MCP |
 | `KIEK_MAX_HEIGHT` | 1080 | Highest video quality to fetch; 4K stutters on a Pi 4 |
-| `KIEK_TOKEN` | (empty) | Optional password for the remote, the app and MCP |
+| `KIEK_TOKEN` | random | Password for the remote, the app, Home Assistant and MCP. `off` = no password |
 | `KIEK_TV_UI` | 1 | 0 = player only, no home screen |
 | `KIEK_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
 | `KIEK_REPO` | (empty) | Where updates come from |
+| `KIEK_CEC` | 1 | 0 = never talk to the TV over HDMI-CEC |
+| `KIEK_CEC_WAKE_ON_CAST` | 1 | 0 = don't switch the TV on and to the Pi when something starts |
+| `KIEK_CEC_KEYS` | 1 | 0 = ignore the TV's own remote |
+| `KIEK_CEC_DEVICE` | `/dev/cec<HDMI_PORT>` | The CEC device to use |
 
-**Password:** anyone on your Wi-Fi can use Kiek. To lock it, set `KIEK_TOKEN=some-secret`. Then:
+**Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
-- In the browser, open the remote once as `http://<pi>:8080/?token=some-secret`.
-- In the app, enter the password under **Change TV**.
-- For MCP, add `--header "Authorization: Bearer some-secret"` in Claude Code, or pass the password as the bridge's third argument.
+- **Browser:** scan the QR code, or open the remote and type the password when it asks. It's remembered.
+- **App:** it asks for the password the first time, or when it changes. **Change TV** also takes it, or paste the link from the QR code into the address field.
+- **Home Assistant:** discovery finds the TV, then asks for the password. If it changes later, Home Assistant shows a **Re-authenticate** notice that asks for the new one.
+- **MCP:** add `--header "Authorization: Bearer <password>"` in Claude Code, or pass the password as the bridge's third argument.
+- **Change it:** set a new `KIEK_TOKEN` in `/etc/default/kiek` and run `sudo systemctl restart kiek`. **Turn it off:** `KIEK_TOKEN=off`.
+- **Installed before passwords were the default?** Updates don't add one, so nothing changes until you choose to: run `sudo ./install.sh` again (it then creates one and prints it) or set `KIEK_TOKEN` yourself.
+- The TV's own home screen talks to Kiek on the Pi itself (127.0.0.1), which never needs the password.
 
 ## Troubleshooting
 
@@ -231,6 +298,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
+- **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
 - **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
@@ -242,8 +310,10 @@ update.sh               over-the-air updater (runs as root, with rollback)
 kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
+  apps.py               the home screen's apps; adding websites/PWAs as apps
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
+  cec.py                HDMI-CEC: TV on/off, switch input, the TV's own remote
   static/               remote page, TV home screen, apps.json
 mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
 custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json; brand/ holds its icon and logo)
@@ -256,17 +326,29 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 
 | Call | What it does |
 |---|---|
-| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue |
-| `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}` |
+| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`) |
+| `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
+| `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}`; a video in Recent resumes where it was stopped unless `"resume": false` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |
-| `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "playindex" \| "remove" \| "clear", "value"}` |
+| `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "set_sub" \| "set_audio" \| "playindex" \| "remove" \| "clear", "value"}` |
 | `POST /api/key` | `{"key": "up" \| "down" \| "left" \| "right" \| "enter" \| "back" \| "home" \| "volup" \| "voldown" …}` |
 | `POST /api/app` | `{"name": "Netflix"}` |
+| `GET /apps.json` | built-in apps plus added ones (`"installed": true`, `"kind": "pwa" \| "bookmark"`, `"icon"`) |
+| `POST /api/apps/install` | `{"url"}` or `{"current": true}` (the site on the TV): adds it as an app; answers `{"kind": "pwa" \| "bookmark", "app"}` |
+| `POST /api/apps/remove`, `DELETE /api/apps/<id>` | `{"id"}` or `{"name"}`: removes an app you added |
+| `GET /app-icons/<file>` | icons of added apps (no password needed) |
 | `POST /api/browser` | `{"url"}` opens a website; `{"action": "close"}` goes home |
 | `POST /api/home` | stop and show the home screen |
-| `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
+| `GET /api/history`, `POST /api/history/play` | recent items (with `pos`/`dur` when there's a resume point); `{"index", "from_start"}` replays one, resuming unless `from_start` |
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
-| `GET /api/info` | name, version and device id (no password needed) |
+| `GET /api/youtube/search?query=…&limit=10`, `POST /api/youtube/search` | YouTube results without playing: `{"results": [{"id", "url", "title", "channel", "duration", "thumb", "live"}]}`. Play one with `/api/cast` |
+| `GET /api/info` | name, version, device id, `auth` (whether a password is needed) and `cec` (whether HDMI-CEC works); no password needed |
+| `POST /api/tv_power` | `{"action": "on" \| "off" \| "status"}`: TV power over HDMI-CEC; `GET` = status |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
-| `GET /api/update`, `POST /api/update` | update status; start an update check |
+| `GET /api/update`, `POST /api/update` | update status (`latest` = newest version found); start an update, or `{"check_only": true}` to only look for one |
+| `POST /api/sleep` | `{"minutes"}`: stop playing and go home after that long (`0` cancels); `/api/status` then has `sleep_at` |
 | `POST /mcp` | MCP (Streamable HTTP) |
+
+## License
+
+MIT, see [LICENSE](LICENSE).

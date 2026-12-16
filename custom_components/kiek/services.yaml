@@ -55,3 +55,19 @@ go_home:
     entity:
       integration: kiek
       domain: media_player
+sleep_timer:
+  target:
+    entity:
+      integration: kiek
+      domain: media_player
+  fields:
+    minutes:
+      required: true
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 5
+          unit_of_measurement: min
+          mode: box

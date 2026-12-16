@@ -24,7 +24,26 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Set up the signing key
+        env:
+          KIEK_KEYSTORE_BASE64: ${{ secrets.KIEK_KEYSTORE_BASE64 }}
+          KIEK_KEYSTORE_PASSWORD: ${{ secrets.KIEK_KEYSTORE_PASSWORD }}
+          KIEK_KEY_ALIAS: ${{ secrets.KIEK_KEY_ALIAS }}
+        run: |
+          if [ -n "$KIEK_KEYSTORE_BASE64" ] && [ -n "$KIEK_KEYSTORE_PASSWORD" ] && [ -n "$KIEK_KEY_ALIAS" ]; then
+            keystore="$RUNNER_TEMP/kiek-release.keystore"
+            echo "$KIEK_KEYSTORE_BASE64" | base64 -d > "$keystore"
+            echo "KIEK_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
+            echo "Signing with the private release key from repository secrets."
+          else
+            echo "::warning title=APK signed with the public key::The KIEK_KEYSTORE_BASE64, KIEK_KEYSTORE_PASSWORD and KIEK_KEY_ALIAS secrets are not set, so this APK is signed with the key committed to the repository. Anyone can sign an APK that installs over it. See 'Signing the Android app' in the README."
+          fi
+
       - name: Build the APK
+        env:
+          KIEK_KEYSTORE_PASSWORD: ${{ secrets.KIEK_KEYSTORE_PASSWORD }}
+          KIEK_KEY_ALIAS: ${{ secrets.KIEK_KEY_ALIAS }}
+          KIEK_KEY_PASSWORD: ${{ secrets.KIEK_KEY_PASSWORD }}
         run: gradle -p android assembleRelease --no-daemon
 
       - name: Publish as the "app-latest" release
@@ -37,6 +56,10 @@ jobs:
             --title "Kiek Android app (build ${{ github.run_number }})" \
             --notes "Open this page on your Android phone and tap Kiek.apk to install or update." \
             --prerelease --latest=false
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kiek-release.keystore"
 
       - uses: actions/upload-artifact@v4
         with:

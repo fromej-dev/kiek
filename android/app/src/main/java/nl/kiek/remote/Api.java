@@ -11,8 +11,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Talks to the Kiek server on the Pi. Call from a background thread. */
 final class Api {
@@ -39,7 +42,12 @@ final class Api {
 
     static String normalize(String s) {
         s = s.trim();
-        if (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        // keep only scheme://host:port (the TV's QR code links to http://<tv>:8080/#token=...)
+        int start = s.indexOf("://") < 0 ? 0 : s.indexOf("://") + 3;
+        for (char ch : new char[] {'/', '?', '#'}) {
+            int i = s.indexOf(ch, start);
+            if (i >= 0) s = s.substring(0, i);
+        }
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://" + s;
         // add the default port when only an address was typed
         String rest = s.substring(s.indexOf("://") + 3);
@@ -47,13 +55,28 @@ final class Api {
         return s;
     }
 
-    /** URL for the remote page inside the app (passes the token once so the page remembers it). */
+    /** The password in a pasted or scanned link like http://192.168.1.50:8080/#token=abc (or ?token=abc), else null. */
+    static String tokenIn(String link) {
+        if (link == null) return null;
+        Matcher m = Pattern.compile("[#?&]token=([^&#\\s]+)").matcher(link);
+        if (!m.find()) return null;
+        try {
+            return URLDecoder.decode(m.group(1), "UTF-8").trim();
+        } catch (Exception e) {
+            return m.group(1);
+        }
+    }
+
+    /**
+     * URL for the remote page inside the app. Passes the token once, after the #
+     * (so it isn't sent to the server or logged); the page remembers it.
+     */
     static String remoteUrl(Context c) {
         String t = token(c);
         String u = base(c) + "/?app=android";
         if (t != null && !t.isEmpty()) {
             try {
-                u += "&token=" + URLEncoder.encode(t, "UTF-8");
+                u += "#token=" + URLEncoder.encode(t, "UTF-8");
             } catch (IOException ignored) {
             }
         }
@@ -97,6 +120,7 @@ final class Api {
 
     static String readBody(HttpURLConnection con) throws IOException {
         int code = con.getResponseCode();
+        if (code == 401) return "{\"ok\":false,\"auth\":true,\"error\":\"Your TV needs its password. Open the Kiek app to enter it.\"}";
         InputStream in = code >= 400 ? con.getErrorStream() : con.getInputStream();
         if (in == null) return "{\"ok\":false,\"error\":\"HTTP " + code + "\"}";
         try (InputStream is = in) {

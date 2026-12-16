@@ -5,6 +5,8 @@
 #   sudo HDMI_PORT=1 ./install.sh                     TV on the second HDMI port
 #   sudo KIEK_REPO=https://github.com/you/kiek.git ./install.sh   enable updates
 #   sudo SKIP_TV_BROWSER=1 ./install.sh               no home screen / Netflix (player only)
+#   sudo KIEK_TOKEN=off ./install.sh                  no password: anyone on the Wi-Fi can use the TV
+#   sudo KIEK_CEC=0 ./install.sh                      don't touch the TV over HDMI-CEC
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -13,7 +15,8 @@ FROM_UPDATE=0; [[ "${1:-}" == "--from-update" ]] && FROM_UPDATE=1
 # Settings: values given now win, then saved ones, then defaults.
 E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
-[[ -f /etc/default/kiek ]] && . /etc/default/kiek
+E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
+HAD_SETTINGS=0; [[ -f /etc/default/kiek ]] && HAD_SETTINGS=1 && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
 HDMI_PORT="${E_HDMI:-${HDMI_PORT:-0}}"
@@ -21,7 +24,10 @@ PORT="${E_PORT:-${KIEK_PORT:-8080}}"
 REPO="${E_REPO:-${KIEK_REPO:-https://github.com/fromej-dev/kiek.git}}"
 AUTO_UPDATE="${E_AUTO:-${KIEK_AUTO_UPDATE:-1}}"
 TOKEN="${E_TOKEN:-${KIEK_TOKEN:-}}"
+NEW_TOKEN=0
 SKIP_TV="${E_SKIPTV:-${SKIP_TV_BROWSER:-0}}"
+CEC="${E_CEC:-${KIEK_CEC:-1}}"
+CEC_WAKE="${E_CECWAKE:-${KIEK_CEC_WAKE_ON_CAST:-1}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
@@ -30,6 +36,11 @@ REPO_DIR=/opt/kiek-src
 echo "==> Installing packages"
 apt-get update
 apt-get install -y mpv python3 avahi-daemon curl unzip gnupg git rsync ca-certificates fonts-dejavu-core
+# HDMI-CEC (TV on/off, TV remote): cec-ctl. Optional, so a failure doesn't stop the install.
+apt-get install -y v4l-utils || echo "!! v4l-utils could not be installed; HDMI-CEC stays off"
+# /dev/cec0 (HDMI0) and /dev/cec1 (HDMI1) for the video group, which Kiek's user is in
+echo 'KERNEL=="cec[0-9]*", SUBSYSTEM=="cec", GROUP="video", MODE="0660"' >/etc/udev/rules.d/60-kiek-cec.rules
+udevadm control --reload-rules && udevadm trigger --subsystem-match=cec || true
 
 echo "==> Installing latest yt-dlp (the apt version is too old for YouTube)"
 curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
@@ -129,6 +140,14 @@ echo "==> Giving $RUN_USER access to screen, video decoder, audio and input"
 usermod -aG video,render,audio,input "$RUN_USER"
 install -d -m 775 -o root -g "$RUN_USER" /var/lib/kiek
 
+# Password for the remote, the app, Home Assistant and MCP. A new install gets a random
+# one; a re-install keeps the saved one. KIEK_TOKEN=off turns it off. Automatic updates
+# (--from-update) never add one, so phones and Home Assistant that work now keep working.
+if [[ -z "$TOKEN" && $FROM_UPDATE -eq 0 ]]; then
+  TOKEN="$(python3 -c 'import secrets; print("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(10)))')"
+  NEW_TOKEN=1
+fi
+
 echo "==> Saving settings to /etc/default/kiek"
 cat >/etc/default/kiek <<EOF
 # Kiek settings. After changing: sudo systemctl restart kiek
@@ -141,6 +160,8 @@ KIEK_TV_UI=$([[ "$SKIP_TV" == "1" ]] && echo 0 || echo 1)
 KIEK_TOKEN=$TOKEN
 KIEK_REPO=$REPO
 KIEK_AUTO_UPDATE=$AUTO_UPDATE
+KIEK_CEC=$CEC
+KIEK_CEC_WAKE_ON_CAST=$CEC_WAKE
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek
@@ -238,6 +259,12 @@ systemctl restart avahi-daemon
 IP="$(hostname -I | awk '{print $1}')"
 echo
 echo "Done! Reboot once:  sudo reboot"
-echo "Then open on your phone:  http://$IP:$PORT   (or http://$(hostname).local:$PORT)"
+echo "Then scan the QR code on the TV with your phone, or open:  http://$IP:$PORT   (or http://$(hostname).local:$PORT)"
+case "${TOKEN,,}" in
+  ""|off|none|no|0|false) echo "No password is set: anyone on your Wi-Fi can use the TV." ;;
+  *) echo "Password (also shown on the TV):  $TOKEN"
+     echo "One-tap link with the password:  http://$IP:$PORT/#token=$TOKEN"
+     [[ $NEW_TOKEN -eq 1 && $HAD_SETTINGS -eq 1 ]] && echo "!! This TV now has a password. Phones, the app and Home Assistant ask for it once (or scan the QR code on the TV)." ;;
+esac
 [[ -z "$REPO" ]] && echo "Updates are off. To turn them on, re-run with KIEK_REPO=<your git repo url>."
 exit 0

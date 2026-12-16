@@ -24,6 +24,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- kiek://connect?address=...&token=... from "Open app" on the remote page in a browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kiek" android:host="connect" />
+            </intent-filter>
         </activity>
 
         <!-- Share menu: "Play on TV" -->
@@ -60,6 +67,21 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Share menu: "Add to TV home screen" (a website becomes an app on the TV) -->
+        <activity-alias
+            android:name=".AppShareActivity"
+            android:targetActivity=".ShareActivity"
+            android:exported="true"
+            android:label="@string/share_app"
+            android:icon="@mipmap/ic_launcher">
+            <meta-data android:name="mode" android:value="app" />
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity-alias>
     </application>
