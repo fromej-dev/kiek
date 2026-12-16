@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kiek mark (monochrome, themed icons) on a 108dp canvas, kept inside the 66dp safe zone. Source: assets/logo/kiek-mark.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.069" android:scaleY="0.069" android:translateX="5.700" android:translateY="2.940">
+        <path android:pathData="M575,375 L700,500 L825,375" android:strokeColor="#FFFFFF" android:strokeWidth="50" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M447,482 H953 A125,125 0 0 1 1078,607 V978 A125,125 0 0 1 953,1103 H447 A125,125 0 0 1 322,978 V607 A125,125 0 0 1 447,482 Z M457,559 H944 A58,58 0 0 1 1002,617 V968 A58,58 0 0 1 944,1026 H457 A58,58 0 0 1 399,968 V617 A58,58 0 0 1 457,559 Z" android:fillColor="#FFFFFF" android:fillType="evenOdd" />
+        <group>
+            <clip-path android:pathData="M300,300 H1100 V840 H300 Z" />
+            <path android:pathData="M557.5,840 A143.5,143.5 0 1 0 844.5,840 A143.5,143.5 0 1 0 557.5,840 Z" android:strokeColor="#FFFFFF" android:strokeWidth="27" android:strokeLineCap="round" android:strokeLineJoin="round" />
+            <path android:pathData="M668,795 A61,61 0 1 0 790,795 A61,61 0 1 0 668,795 Z" android:fillColor="#FFFFFF" />
+        </group>
+        <path android:pathData="M563,690 Q592,642 655,638" android:strokeColor="#FFFFFF" android:strokeWidth="30" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M458,838 H944 A32,32 0 0 1 976,870 V969 A32,32 0 0 1 944,1001 H458 A32,32 0 0 1 426,969 V870 A32,32 0 0 1 458,838 Z" android:fillColor="#FFFFFF" />
+    </group>
+</vector>
