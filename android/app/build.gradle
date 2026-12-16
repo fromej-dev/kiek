@@ -3,6 +3,10 @@ plugins {
 }
 
 def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+def releaseKeystore = System.getenv("KIEK_KEYSTORE_FILE") ?: null
+if (releaseKeystore && !file(releaseKeystore).exists()) {
+    throw new GradleException("KIEK_KEYSTORE_FILE points to a missing file: " + releaseKeystore)
+}
 
 android {
     namespace 'nl.kiek.remote'
@@ -17,6 +21,9 @@ android {
     }
 
     // One fixed key, so every new build installs over the previous one.
+    // Release builds use a private key when KIEK_KEYSTORE_FILE (and the
+    // password/alias variables) are set, e.g. by the GitHub workflow from
+    // repository secrets. Without them they fall back to the committed key.
     signingConfigs {
         shared {
             storeFile file('kiek-debug.keystore')
@@ -24,11 +31,19 @@ android {
             keyAlias 'kiek'
             keyPassword 'kiekkiek'
         }
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv("KIEK_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KIEK_KEY_ALIAS")
+                keyPassword System.getenv("KIEK_KEY_PASSWORD") ?: System.getenv("KIEK_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         debug { signingConfig signingConfigs.shared }
         release {
-            signingConfig signingConfigs.shared
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.shared
             minifyEnabled false
         }
     }

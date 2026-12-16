@@ -206,6 +206,32 @@ If you make the repository private, the Pi needs a read-only token in the URL (`
 
 To turn off the nightly check, set `KIEK_AUTO_UPDATE=0` in `/etc/default/kiek`, then run `sudo ./install.sh` again.
 
+### Signing the Android app (maintainers)
+
+Out of the box the APK is signed with `android/app/kiek-debug.keystore`, which is public in this repository. Anyone could use it to sign an APK that Android installs as an "update" over the real app. To sign with your own private key instead:
+
+1. Make a keystore on your computer (pick your own passwords and keep the file safe; losing it means users must reinstall again):
+
+   ```sh
+   keytool -genkeypair -v -keystore kiek-release.keystore -alias kiek \
+     -keyalg RSA -keysize 4096 -validity 10000 -storetype PKCS12
+   ```
+
+2. In GitHub, go to **Settings → Secrets and variables → Actions** and add four repository secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `KIEK_KEYSTORE_BASE64` | output of `base64 -w0 kiek-release.keystore` (macOS: `base64 -i kiek-release.keystore`) |
+   | `KIEK_KEYSTORE_PASSWORD` | the keystore password |
+   | `KIEK_KEY_ALIAS` | `kiek` (the `-alias` you used) |
+   | `KIEK_KEY_PASSWORD` | the key password (with PKCS12 this is the same as the keystore password) |
+
+3. Run the **Android app** workflow again. Its log no longer shows the "signed with the public key" warning.
+
+**One-time consequence:** Android only installs an update that is signed with the same key. The first APK signed with the new key will not install over the old one, so every user must uninstall Kiek once and install the new APK (the app's settings are lost; it finds the TV again by itself). After that, updates install over each other as before.
+
+Without the secrets the workflow, and local builds, keep using the committed key.
+
 ## Settings
 
 All settings live in `/etc/default/kiek`. After changing one, run `sudo systemctl restart kiek`.
