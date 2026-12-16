@@ -11,7 +11,17 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.Window;
 import android.view.WindowManager;
+import android.widget.ImageView;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.text.TextUtils;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -30,7 +40,8 @@ import java.net.URLEncoder;
 /** Share menu target: sends a link or a file to the TV. */
 public class ShareActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
-    private TextView message;
+    private TextView title;
+    private TextView subtitle;
     private ProgressBar bar;
 
     @Override
@@ -43,32 +54,21 @@ public class ShareActivity extends Activity {
             return;
         }
         setFinishOnTouchOutside(false);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = Math.round(20 * getResources().getDisplayMetrics().density);
-        box.setPadding(p, p, p, p);
-        message = new TextView(this);
-        message.setTextSize(16);
-        message.setText("Sending to your TV…");
-        box.addView(message);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setIndeterminate(true);
-        bar.setMax(100);
-        box.addView(bar);
-        setContentView(box);
+        buildCard();
 
         String mode = mode();
         Intent in = getIntent();
         Uri stream = streamOf(in);
         String type = in.getType() == null ? "" : in.getType();
         if (stream != null && !type.startsWith("text/")) {
+            subtitle.setText("Preparing your file…");
             new Thread(() -> upload(stream, mode)).start();
         } else {
             String text = in.getStringExtra(Intent.EXTRA_TEXT);
             if (text == null) text = in.getStringExtra(Intent.EXTRA_SUBJECT);
             String t = text == null ? "" : text;
+            String host = Uri.parse(firstLink(t)).getHost();
+            subtitle.setText(host != null ? host.replaceFirst("^www\\.", "") : t);
             new Thread(() -> castText(t, mode)).start();
         }
     }
@@ -130,7 +130,7 @@ public class ShareActivity extends Activity {
             }
             final String shown = name;
             main.post(() -> {
-                message.setText("Sending " + shown + " to your TV…");
+                subtitle.setText(shown);
                 bar.setIndeterminate(false);
             });
 
@@ -174,10 +174,81 @@ public class ShareActivity extends Activity {
 
     private void done(String text, boolean ok) {
         main.post(() -> {
-            message.setText(text);
+            title.setText((ok ? "✓  " : "") + text);
+            title.setTextColor(Color.parseColor(ok ? "#3ddc97" : "#ff6b6b"));
             bar.setIndeterminate(false);
             bar.setProgress(ok ? 100 : 0);
-            main.postDelayed(this::finish, ok ? 900 : 2800);
+            bar.setProgressTintList(ColorStateList.valueOf(Color.parseColor(ok ? "#3ddc97" : "#ff6b6b")));
+            getWindow().getDecorView().performHapticFeedback(ok
+                    ? (Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY)
+                    : (Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS));
+            main.postDelayed(this::finish, ok ? 1100 : 3000);
         });
+    }
+
+    private static String firstLink(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(text);
+        return m.find() ? m.group() : "";
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /** A rounded card at the bottom of the screen, over whatever app you shared from. */
+    private void buildCard() {
+        Window w = getWindow();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#151c25"));
+        bg.setCornerRadius(dp(26));
+        bg.setStroke(dp(1), Color.parseColor("#1fffffff"));
+        w.setBackgroundDrawable(new InsetDrawable(bg, dp(14), 0, dp(14), 0));
+        w.setGravity(Gravity.BOTTOM);
+        w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+        WindowManager.LayoutParams lp = w.getAttributes();
+        lp.y = dp(28);
+        lp.dimAmount = 0.35f;
+        w.setAttributes(lp);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(20));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        row.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, 0, 0);
+        title = new TextView(this);
+        title.setText("queue".equals(mode()) ? "Adding to your TV queue…" : "Sending to your TV…");
+        title.setTextColor(Color.parseColor("#eef3f8"));
+        title.setTextSize(16.5f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        subtitle = new TextView(this);
+        subtitle.setTextColor(Color.parseColor("#8d9aa8"));
+        subtitle.setTextSize(13.5f);
+        subtitle.setSingleLine(true);
+        subtitle.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        texts.addView(title);
+        texts.addView(subtitle);
+        row.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        box.addView(row);
+
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setMax(100);
+        bar.setProgressTintList(ColorStateList.valueOf(Color.parseColor("#4fb3ff")));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(Color.parseColor("#4fb3ff")));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2a3441")));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6));
+        blp.topMargin = dp(16);
+        box.addView(bar, blp);
+        setContentView(box);
     }
 }

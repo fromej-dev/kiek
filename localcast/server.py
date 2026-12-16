@@ -85,6 +85,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, core.load_apps())
         if path == "/mcp":
             return self._send(405, {"error": "Use POST"}, headers={"Allow": "POST"})
+        if path == "/api/info":
+            return self._send(200, {"ok": True, "name": "Local.Cast", "version": core.version(),
+                                    "id": core.device_id(), "hostname": socket.gethostname(),
+                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
         if not self._authorized():
             return self._send(401, {"ok": False, "error": "bad token"})
         if path == "/api/status":
@@ -93,9 +97,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":
             return self._send(200, dict(core.update_status(), ok=True))
-        if path == "/api/info":
-            return self._send(200, {"ok": True, "name": "Local.Cast", "version": core.version(),
-                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
         self._send(404, {"ok": False, "error": "not found"})
 
     # ------------------------------------------------------------ POST
@@ -115,6 +116,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"ok": False, "error": "No link found in what you sent"})
                 where = core.cast_link(url, data.get("mode", "now"))
                 return self._send(200, {"ok": True, "url": url, "screen": where})
+            if path == "/api/youtube":
+                q = str(data.get("query", "")).strip()
+                if not q:
+                    return self._send(400, {"ok": False, "error": "Type what to search for"})
+                core.youtube_search(q, data.get("mode", "now"))
+                return self._send(200, {"ok": True})
             if path == "/api/control":
                 core.control(data.get("action"), data.get("value"))
                 return self._send(200, {"ok": True})

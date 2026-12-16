@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+  :root { --bg:#0b0f14; --card:#151c25; --card2:#1b2430; --line:rgba(255,255,255,.07); --text:#eef3f8; --dim:#8d9aa8; --faint:#5d6977;
+    --accent:#4fb3ff; --accent2:#7b7dff; --grad:linear-gradient(135deg, var(--accent), var(--accent2)); --bad:#ff6b6b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; min-height:100%; color:var(--text); font:15px/1.45 Roboto, system-ui, sans-serif; -webkit-font-smoothing:antialiased;
+    background:radial-gradient(120% 55% at 50% 0%, #17263a 0%, var(--bg) 60%) fixed var(--bg); }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; padding:0; }
+  .wrap { max-width:460px; margin:0 auto; padding:34px 22px 40px; display:flex; flex-direction:column; min-height:100vh; }
+  .hero { position:relative; width:180px; height:180px; margin:18px auto 8px; display:grid; place-items:center; }
+  .wave { position:absolute; inset:0; border-radius:50%; border:2px solid rgba(79,179,255,.5); opacity:0; }
+  .searching .wave { animation:wave 2.4s cubic-bezier(.2,.6,.3,1) infinite; }
+  .searching .wave:nth-child(2) { animation-delay:.8s; } .searching .wave:nth-child(3) { animation-delay:1.6s; }
+  @keyframes wave { from { transform:scale(.45); opacity:.9; } to { transform:scale(1.15); opacity:0; } }
+  .tv { width:96px; height:96px; border-radius:30px; background:var(--grad); display:grid; place-items:center; box-shadow:0 18px 50px rgba(79,179,255,.35); position:relative; z-index:1; }
+  .tv svg.i { width:54px; height:54px; }
+  h1 { font-size:27px; line-height:1.2; text-align:center; margin:16px 0 8px; letter-spacing:-.01em; }
+  .sub { color:var(--dim); text-align:center; margin:0 auto 26px; max-width:320px; }
+  .status { display:flex; align-items:center; justify-content:center; gap:10px; color:var(--dim); font-size:14px; min-height:24px; margin-bottom:10px; }
+  .spin { width:16px; height:16px; border-radius:50%; border:2px solid rgba(255,255,255,.15); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .found { display:flex; flex-direction:column; gap:10px; }
+  .tvcard { display:flex; align-items:center; gap:14px; padding:16px; border-radius:20px; background:var(--card); border:1px solid var(--line); text-align:left; animation:pop .35s cubic-bezier(.2,.9,.3,1.2); }
+  .tvcard:active { transform:scale(.98); background:var(--card2); }
+  @keyframes pop { from { opacity:0; transform:translateY(10px) scale(.97); } to { opacity:1; transform:none; } }
+  .tvcard .ic { width:48px; height:48px; border-radius:15px; background:linear-gradient(135deg, #24405f, #33295a); display:grid; place-items:center; color:var(--accent); flex:none; }
+  .tvcard .ic svg { width:26px; height:26px; }
+  .tvcard .grow { flex:1; min-width:0; }
+  .tvcard b { display:block; font-size:16.5px; }
+  .tvcard span { color:var(--dim); font-size:13px; }
+  .tvcard .go { color:var(--faint); }
+  .tvcard.busy .go { animation:spin .8s linear infinite; }
+  .ghost { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:50px; border-radius:16px; border:1px solid var(--line); background:var(--card); font-weight:600; margin-top:12px; }
+  .ghost:active { background:var(--card2); }
+  details { margin-top:22px; background:var(--card); border:1px solid var(--line); border-radius:20px; padding:4px 16px; }
+  summary { list-style:none; padding:14px 0; display:flex; align-items:center; justify-content:space-between; font-weight:600; cursor:pointer; }
+  summary::-webkit-details-marker { display:none; }
+  summary svg { transition:transform .2s; color:var(--dim); }
+  details[open] summary svg { transform:rotate(180deg); }
+  .field { display:block; margin-bottom:12px; }
+  .field span { display:block; color:var(--dim); font-size:13px; margin:0 2px 6px; }
+  .field input { width:100%; height:50px; border-radius:14px; border:1px solid var(--line); background:#0f151c; color:var(--text); font:inherit; font-size:16px; padding:0 14px; outline:0; }
+  .field input:focus { border-color:rgba(79,179,255,.6); }
+  .primary { width:100%; height:52px; border-radius:16px; background:var(--grad); color:#061220; font-weight:700; font-size:16px; margin:4px 0 14px; box-shadow:0 10px 26px rgba(79,179,255,.28); }
+  .primary:active { transform:scale(.98); }
+  .tip { color:var(--faint); font-size:13px; text-align:center; margin-top:auto; padding-top:26px; }
+  .err { color:var(--bad); text-align:center; font-size:14px; min-height:20px; margin-top:10px; }
+  svg.i { width:22px; height:22px; fill:currentColor; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="tv" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></symbol>
+  <symbol id="cast" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="hero searching" id="hero">
+    <div class="wave"></div><div class="wave"></div><div class="wave"></div>
+    <div class="tv"><svg class="i" style="fill:#061220"><use href="#cast"/></svg></div>
+  </div>
+  <h1 id="title">Let’s find your TV</h1>
+  <p class="sub" id="sub">Make sure your Raspberry Pi is on and this phone is on the same Wi-Fi.</p>
+
+  <div class="status" id="status"><div class="spin"></div><span>Searching your Wi-Fi…</span></div>
+  <div class="found" id="found"></div>
+  <button class="ghost" id="again" style="display:none" onclick="search()"><svg class="i"><use href="#refresh"/></svg>Search again</button>
+
+  <details id="manual">
+    <summary>Enter the address yourself <svg class="i"><use href="#down"/></svg></summary>
+    <label class="field"><span>Address shown on your TV</span>
+      <input id="addr" placeholder="192.168.1.50:8080" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>Password (only if you set one)</span>
+      <input id="tok" type="password" placeholder="Optional" autocomplete="off"></label>
+    <button class="primary" onclick="manual()">Connect</button>
+  </details>
+  <div class="err" id="err"></div>
+
+  <p class="tip">The address and a QR code are in the bottom corner of the Local.Cast home screen.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const A = window.Android || { search() {}, connect() {}, haptic() {}, savedAddress() { return ''; }, savedToken() { return ''; } };
+let busyCard = null;
+
+function search() {
+  A.haptic('tick');
+  $('found').innerHTML = ''; $('err').textContent = '';
+  $('again').style.display = 'none';
+  $('hero').classList.add('searching');
+  $('status').innerHTML = '<div class="spin"></div><span>Searching your Wi-Fi…</span>';
+  $('title').textContent = 'Let’s find your TV';
+  A.search();
+}
+function card(tv) {
+  const b = document.createElement('button'); b.className = 'tvcard';
+  b.innerHTML = '<div class="ic"><svg class="i"><use href="#tv"/></svg></div><div class="grow"><b></b><span></span></div><svg class="i go"><use href="#chev"/></svg>';
+  b.querySelector('b').textContent = tv.name;
+  b.querySelector('span').textContent = tv.base.replace('http://', '');
+  b.onclick = () => connect(tv.base, $('tok').value, b);
+  return b;
+}
+function connect(base, token, el) {
+  A.haptic('confirm'); $('err').textContent = '';
+  if (busyCard) busyCard.classList.remove('busy');
+  busyCard = el || null; if (el) el.classList.add('busy');
+  $('status').innerHTML = '<div class="spin"></div><span>Connecting…</span>';
+  A.connect(base, token || '');
+}
+function manual() {
+  const a = $('addr').value.trim();
+  if (!a) { $('addr').focus(); return; }
+  connect(a, $('tok').value);
+}
+// ---- called by the app
+window.lc = {
+  found(list) {
+    const box = $('found'); box.innerHTML = '';
+    list.forEach(tv => box.append(card(tv)));
+    $('title').textContent = list.length === 1 ? 'Found your TV' : 'Pick your TV';
+    $('status').innerHTML = '<span>' + (list.length === 1 ? 'Tap it to connect' : list.length + ' TVs on this Wi-Fi') + '</span>';
+  },
+  searchDone(list) {
+    $('hero').classList.remove('searching');
+    $('again').style.display = 'flex';
+    if (!list.length) {
+      $('title').textContent = 'No TV found yet';
+      $('status').innerHTML = '<span>Is the Pi on, and is this phone on the same Wi-Fi?</span>';
+      $('manual').open = true;
+    }
+  },
+  connectFailed(msg) {
+    if (busyCard) busyCard.classList.remove('busy'); busyCard = null;
+    A.haptic('reject');
+    $('err').textContent = msg;
+    $('status').innerHTML = '<span>Try again, or enter the address yourself</span>';
+    if (/password/i.test(msg)) { $('manual').open = true; $('tok').focus(); }
+  },
+};
+const saved = A.savedAddress(); if (saved) $('addr').value = saved.replace('http://', '');
+const savedTok = A.savedToken(); if (savedTok) $('tok').value = savedTok;
+if (location.hash.startsWith('#msg=')) { $('err').textContent = decodeURIComponent(location.hash.slice(5)); }
+search();
+</script>
+</body>
+</html>

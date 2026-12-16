@@ -59,6 +59,17 @@ MPV_EXTRA = os.environ.get("LOCALCAST_MPV_EXTRA", "").split()
 URL_RE = re.compile(r"(https?://[^\s<>\"']+|rtsp://[^\s<>\"']+)", re.I)
 
 
+def device_id():
+    """Stable id for this Pi (Home Assistant uses it to recognise the device)."""
+    import hashlib
+    for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            return hashlib.sha1(Path(f).read_text().strip().encode()).hexdigest()[:12]
+        except OSError:
+            continue
+    return hashlib.sha1(socket.gethostname().encode()).hexdigest()[:12]
+
+
 def lan_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -73,6 +84,15 @@ def lan_ip():
 def extract_url(text):
     m = URL_RE.search(text or "")
     return m.group(1).rstrip(").,;") if m else None
+
+
+YT_ID = re.compile(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/))([\w-]{11})")
+
+
+def thumb_for(url):
+    """A preview picture for YouTube links (other sources have none)."""
+    m = YT_ID.search(url or "")
+    return f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg" if m else None
 
 
 def wants_browser(url):
@@ -336,7 +356,7 @@ class History:
             if len(keep) != len(self.items):
                 self.items = keep
                 self._save()
-            return [dict(i, index=n) for n, i in enumerate(keep)]
+            return [dict(i, index=n, thumb=thumb_for(i["url"])) for n, i in enumerate(keep)]
 
 
 history = History()
@@ -380,6 +400,7 @@ def status():
         player_ready=True,
         idle=bool(mpv.get("idle-active", True)),
         title=display_name(mpv.get("media-title") or ""),
+        thumb=thumb_for(mpv.get("path") or ""),
         paused=bool(mpv.get("pause", False)),
         position=mpv.get("time-pos") or 0,
         duration=mpv.get("duration") or 0,

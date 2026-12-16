@@ -6,6 +6,7 @@ Turns a Raspberry Pi 4 into a small smart TV that you control from your Android 
 - **Cast from your phone.** Share a YouTube or other video link, or a video, song or photo from your phone, and it plays on the TV.
 - **Netflix & co.** run full screen in Google Chrome on the TV. Your phone is the touchpad and keyboard.
 - **Android app.** Finds the TV by itself, adds "Play on TV" and "Add to TV queue" to the Share menu, and turns your phone's volume buttons into TV volume buttons.
+- **Home Assistant:** the TV shows up by itself as a media player and a remote, for automations and dashboards.
 - **Claude can control it** through MCP: "put on some lo-fi", "pause", "open Netflix and search for Dark".
 - **Over-the-air updates** from your own GitHub repository, with automatic rollback if an update breaks something.
 
@@ -50,12 +51,86 @@ The app is built by GitHub from the `android/` folder (see **Updates** below). E
 
 What you get:
 
-- **Remote:** D-pad (arrows, OK, Back, Home), app buttons, now playing, queue, and the touchpad when a website is open.
-- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. Netflix links open in the TV's Netflix.
+- **Remote tab:** a round touch ring (tap, swipe, or hold to keep moving), OK, Back, Home, play/pause and volume. While something plays, you see its artwork, a seek bar and full controls. On Netflix and other websites the remote becomes a touchpad with Netflix's keys and a **Type** sheet.
+- **Cast tab:** paste a link with one tap, search YouTube, send a photo, video or song from the phone, and manage what's up next.
+- **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again.
+- **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
-- **Menu → Change TV** if you ever get a second one.
+- **Haptics:** every button gives a small tap you can feel.
+- **Settings (gear icon):** the TV's address and version, update checks, a link to the newest app, and **Change TV**.
 
 No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen** gives you the same remote, but without the Share menu or volume buttons.
+
+## Home Assistant
+
+Local.Cast has a Home Assistant integration in `custom_components/localcast`.
+
+**Install (with HACS):** go to HACS → ⋮ → **Custom repositories**. Add your Local.Cast GitHub repository as type **Integration**, then install **Local.Cast** and restart Home Assistant. Home Assistant then finds the TV by itself: **Settings → Devices & services → "Local.Cast found" → Add**.
+
+Without HACS, copy `custom_components/localcast` into Home Assistant's `config/custom_components/` folder and restart.
+
+**What you get:**
+
+| Entity / action | What it does |
+|---|---|
+| `media_player.local_cast_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
+| Media browser | Apps, recently played, and your Home Assistant media (local media, cameras, text-to-speech) |
+| `remote.local_cast_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
+| Buttons | **Home screen**, **Check for updates** |
+| `localcast.youtube_search` | Plays the top YouTube result for a search |
+| `localcast.open_app` / `localcast.open_url` | Opens an app or any web page on the TV |
+| `localcast.type_text` | Types into the TV browser (e.g. a Netflix search box) |
+| `localcast.go_home` | Stops and shows the home screen |
+
+**Ideas for automations:**
+
+```yaml
+# "Movie night": dim the lights and open Netflix
+- action: light.turn_on
+  target: { area_id: living_room }
+  data: { brightness_pct: 20 }
+- action: media_player.select_source
+  target: { entity_id: media_player.local_cast_tv }
+  data: { source: Netflix }
+
+# Show the doorbell camera on the TV when someone rings
+- action: media_player.play_media
+  target: { entity_id: media_player.local_cast_tv }
+  data:
+    media_content_type: video
+    media_content_id: media-source://camera/camera.doorbell
+
+# Morning news on the TV
+- action: localcast.youtube_search
+  target: { entity_id: media_player.local_cast_tv }
+  data: { query: "NOS journaal" }
+```
+
+**A remote on your dashboard:**
+
+```yaml
+type: vertical-stack
+cards:
+  - type: media-control
+    entity: media_player.local_cast_tv
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - { type: button, icon: mdi:arrow-left, name: Back, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: back } } }
+      - { type: button, icon: mdi:chevron-up, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: up } } }
+      - { type: button, icon: mdi:home, name: Home, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: home } } }
+      - { type: button, icon: mdi:chevron-left, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: left } } }
+      - { type: button, icon: mdi:circle-medium, name: OK, tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: ok } } }
+      - { type: button, icon: mdi:chevron-right, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: right } } }
+      - { type: button, icon: mdi:volume-minus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: volume_down } } }
+      - { type: button, icon: mdi:chevron-down, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: down } } }
+      - { type: button, icon: mdi:volume-plus, name: " ", tap_action: { action: perform-action, perform_action: remote.send_command, target: { entity_id: remote.local_cast_tv_remote }, data: { command: volume_up } } }
+```
+
+Replace `local_cast_tv` with your entity names, which you can find on the device page.
+
+Text-to-speech and camera streams are played by the Pi from Home Assistant's own address. They replace whatever is playing, and Home Assistant's internal URL must be reachable from the Pi.
 
 ## The TV home screen
 
@@ -165,6 +240,7 @@ localcast/              the Pi app → /opt/localcast
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
   static/               remote page, TV home screen, apps.json
 mcp/localcast_mcp_bridge.py   Claude Desktop ↔ Pi bridge
+custom_components/localcast/  Home Assistant integration (HACS-ready, hacs.json)
 android/                Android app source (Java, no extra libraries)
 .github/workflows/android.yml builds the APK on GitHub
 ```
@@ -182,6 +258,8 @@ android/                Android app source (Java, no extra libraries)
 | `POST /api/browser` | `{"url"}` opens a website; `{"action": "close"}` goes home |
 | `POST /api/home` | stop and show the home screen |
 | `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
+| `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
+| `GET /api/info` | name, version and device id (no password needed) |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status; start an update check |
 | `POST /mcp` | MCP (Streamable HTTP) |
