@@ -390,6 +390,8 @@ def display_name(path):
 
 def status():
     s = {"ok": True, "tv_ui": tv.enabled, "screen": screen(), "address": f"http://{lan_ip()}:{PORT}"}
+    if sleep_timer.at:
+        s["sleep_at"] = int(sleep_timer.at)
     if s["screen"] == "web":
         s["web_url"] = tv.current_url()
     if not mpv.ready():
@@ -556,6 +558,62 @@ def control(action, value=None):
         raise ValueError(f"unknown action {action!r}")
 
 
+# ---------------------------------------------------------------- sleep timer
+class SleepTimer:
+    """Stops playback and goes home after N minutes, fading the player's volume over the last 30 s."""
+    FADE = 30
+
+    def __init__(self):
+        self.at = None
+        self.lock = threading.Lock()
+        self.cancel = threading.Event()
+
+    def set(self, minutes):
+        minutes = float(minutes or 0)
+        if not 0 <= minutes <= 24 * 60:
+            raise ValueError("Minutes must be between 0 and 1440")
+        with self.lock:
+            self.cancel.set()  # stop the old timer (it restores the volume if it was fading)
+            self.cancel = threading.Event()
+            self.at = time.time() + minutes * 60 if minutes else None
+            if self.at:
+                threading.Thread(target=self._run, args=(self.at, self.cancel), daemon=True).start()
+        return self.at
+
+    def _run(self, at, cancel):
+        start_vol = None
+        try:
+            while not cancel.is_set():
+                left = at - time.time()
+                if left <= 0:
+                    break
+                if left <= self.FADE:
+                    if start_vol is None:
+                        start_vol = mpv.get("volume")
+                    if start_vol:
+                        try:
+                            mpv.command("set_property", "volume", start_vol * left / self.FADE)
+                        except Exception:
+                            pass
+                cancel.wait(min(1.0, left))
+            else:
+                return
+            print("sleep timer: stopping playback", flush=True)
+            go_home()
+        finally:
+            if start_vol is not None:
+                try:
+                    mpv.command("set_property", "volume", start_vol)
+                except Exception:
+                    pass
+            with self.lock:
+                if self.cancel is cancel:
+                    self.at = None
+
+
+sleep_timer = SleepTimer()
+
+
 def tv_key(key):
     """Remote buttons. In the player they map to mpv; elsewhere to keys in the browser."""
     sc = screen()
@@ -596,14 +654,17 @@ def update_status():
     st["available"] = UPDATE_DIR.is_dir() and os.access(UPDATE_DIR, os.W_OK)
     st["auto_update"] = os.environ.get("KIEK_AUTO_UPDATE", "1") == "1"
     st["source"] = os.environ.get("KIEK_REPO", "")
+    if st.get("latest"):  # written by update.sh after each fetch (same format as VERSION)
+        st["update_available"] = st["latest"].split(" · ")[0] != st["version"].split(" · ")[0]
     return st
 
 
-def request_update():
-    """Asks the root updater (kiek-update.path) to run. Kiek restarts if there is a new version."""
+def request_update(check_only=False):
+    """Asks the root updater (kiek-update.path) to run. Kiek restarts if there is a new version.
+    check_only: only fetch and report the newest version ("latest") without installing it."""
     if not (UPDATE_DIR.is_dir() and os.access(UPDATE_DIR, os.W_OK)):
         raise RuntimeError("Updates aren't installed on this Pi. Re-run install.sh")
-    (UPDATE_DIR / "update-request").write_text(str(time.time()))
+    (UPDATE_DIR / "update-request").write_text(("check " if check_only else "") + str(time.time()))
 
 
 def clean_uploads():

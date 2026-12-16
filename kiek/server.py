@@ -149,8 +149,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/input":
                 return self._input(data)
             if path == "/api/update":
+                if data.get("check_only"):
+                    core.request_update(check_only=True)
+                    return self._send(200, {"ok": True, "message": "Checking for a new version (nothing is installed)."})
                 core.request_update()
                 return self._send(200, {"ok": True, "message": "Checking for updates. If there is one, Kiek restarts in about a minute."})
+            if path == "/api/sleep":
+                at = core.sleep_timer.set(data.get("minutes", 0))
+                return self._send(200, {"ok": True, "sleep_at": int(at) if at else None})
         except (ConnectionError, FileNotFoundError, socket.timeout):
             return self._send(503, {"ok": False, "error": "The player is still starting, try again in a moment"})
         except OSError as e:

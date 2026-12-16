@@ -34,7 +34,8 @@
     "button": {
       "home": { "name": "Home screen" },
       "check_update": { "name": "Check for updates" }
-    }
+    },
+    "update": { "software": { "name": "Software" } }
   },
   "services": {
     "youtube_search": {
@@ -66,6 +67,11 @@
     "go_home": {
       "name": "Go to the home screen",
       "description": "Stops what's playing and shows the Kiek home screen."
+    },
+    "sleep_timer": {
+      "name": "Sleep timer",
+      "description": "After a number of minutes the TV fades out, stops playing and shows the home screen.",
+      "fields": { "minutes": { "name": "Minutes", "description": "Minutes until the TV stops. 0 turns the sleep timer off." } }
     }
   }
 }

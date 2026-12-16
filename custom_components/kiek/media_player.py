@@ -67,6 +67,10 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
         "type_text", {vol.Required("text"): cv.string, vol.Optional("enter", default=False): cv.boolean}, "async_type_text"
     )
     platform.async_register_entity_service("go_home", {}, "async_go_home")
+    platform.async_register_entity_service(
+        "sleep_timer", {vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1440))},
+        "async_sleep_timer",
+    )
 
 
 class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
@@ -289,3 +293,6 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     async def async_go_home(self) -> None:
         await self._do(self.client.home())
+
+    async def async_sleep_timer(self, minutes: float) -> None:
+        await self._do(self.client.sleep_timer(minutes))

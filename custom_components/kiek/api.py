@@ -80,5 +80,12 @@ class KiekClient:
         if enter:
             await self._request("POST", "/api/input", {"type": "key", "key": "enter"})
 
-    async def check_update(self) -> dict:
-        return await self._request("POST", "/api/update", {})
+    async def update_status(self) -> dict:
+        return await self._request("GET", "/api/update")
+
+    async def check_update(self, check_only: bool = False) -> dict:
+        """Starts an update on the Pi; check_only only looks for a new version."""
+        return await self._request("POST", "/api/update", {"check_only": True} if check_only else {})
+
+    async def sleep_timer(self, minutes: float) -> dict:
+        return await self._request("POST", "/api/sleep", {"minutes": minutes})

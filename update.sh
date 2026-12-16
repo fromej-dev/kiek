@@ -13,12 +13,27 @@ STATUS=$STATE/update-status.json
 PORT="${KIEK_PORT:-8080}"
 RUN_USER="${KIEK_USER:-pi}"
 FORCE=0; [[ "${1:-}" == "--force" ]] && FORCE=1
+# --check (or a fresh "check <time>" request from Kiek) only fetches and reports the newest version.
+CHECK_ONLY=0; [[ "${1:-}" == "--check" ]] && CHECK_ONLY=1
+REQ="$(head -c 64 "$STATE/update-request" 2>/dev/null || true)"
+if [[ "$REQ" =~ ^check\ ([0-9]+) ]] && (( $(date +%s) - BASH_REMATCH[1] < 300 )); then CHECK_ONLY=1; fi
+LATEST=""  # newest commit on the remote, same format as VERSION; set after fetching
 
 status() {  # state, message
   local ver; ver="$(cat "$APP/VERSION" 2>/dev/null || echo unknown)"
-  python3 - "$1" "$2" "$ver" >"$STATUS.tmp" <<'PY'
-import json, sys, time
-print(json.dumps({"state": sys.argv[1], "message": sys.argv[2], "version": sys.argv[3], "time": int(time.time())}))
+  KIEK_LATEST="$LATEST" KIEK_MODE="$([[ $CHECK_ONLY -eq 1 ]] && echo check || echo update)" \
+  python3 - "$1" "$2" "$ver" "$STATUS" >"$STATUS.tmp" <<'PY'
+import json, os, sys, time
+st = {"state": sys.argv[1], "message": sys.argv[2], "version": sys.argv[3], "time": int(time.time()),
+      "mode": os.environ["KIEK_MODE"]}
+try:  # keep what the last fetch found
+    old = json.load(open(sys.argv[4]))
+    st.update({k: old[k] for k in ("latest", "checked") if k in old})
+except Exception:
+    pass
+if os.environ.get("KIEK_LATEST"):
+    st.update(latest=os.environ["KIEK_LATEST"], checked=st["time"])
+print(json.dumps(st))
 PY
   chmod 644 "$STATUS.tmp"; mv "$STATUS.tmp" "$STATUS"
   echo "[$1] $2"
@@ -55,6 +70,7 @@ if ! git fetch --quiet origin 2>/tmp/kiek-fetch.err; then
 fi
 OLD="$(git rev-parse HEAD)"
 NEW="$(git rev-parse '@{u}')"
+LATEST="$(git log -1 --format='%h · %s · %cs' "$NEW")"
 if [[ "$OLD" == "$NEW" && $FORCE -eq 0 ]]; then
   status up_to_date "Already up to date"
   exit 0
@@ -62,6 +78,10 @@ fi
 
 if [[ "$NEW" == "$(cat "$STATE/bad-commit" 2>/dev/null)" && $FORCE -eq 0 ]]; then
   status rolled_back "Skipped $(git log -1 --format='%h: %s' "$NEW"): it failed to start before. Push a fix to try again."
+  exit 0
+fi
+if [[ $CHECK_ONLY -eq 1 ]]; then
+  status available "New version available: $(git log -1 --format='%h: %s' "$NEW")"
   exit 0
 fi
 
