@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'nl.localcast.remote'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'nl.localcast.remote'
+        minSdk 26
+        targetSdk 35
+        versionCode buildNumber
+        versionName "1.1." + buildNumber
+    }
+
+    // One fixed key, so every new build installs over the previous one.
+    signingConfigs {
+        shared {
+            storeFile file('localcast-debug.keystore')
+            storePassword 'localcast'
+            keyAlias 'localcast'
+            keyPassword 'localcast'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.shared }
+        release {
+            signingConfig signingConfigs.shared
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

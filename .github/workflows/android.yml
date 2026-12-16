@@ -1,0 +1,44 @@
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build the APK
+        run: gradle -p android assembleRelease --no-daemon
+
+      - name: Publish as the "app-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk LocalCast.apk
+          gh release delete app-latest --yes --cleanup-tag || true
+          gh release create app-latest LocalCast.apk \
+            --title "Local.Cast Android app (build ${{ github.run_number }})" \
+            --notes "Open this page on your Android phone and tap LocalCast.apk to install or update." \
+            --latest=false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalCast-apk
+          path: LocalCast.apk

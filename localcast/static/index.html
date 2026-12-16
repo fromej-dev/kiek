@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<title>Local.Cast</title>
+<style>
+  :root { --bg:#101418; --card:#1a2027; --line:#2a323b; --text:#e9eef3; --dim:#8b97a3; --accent:#4fb3ff; --bad:#ff6b6b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:16px 14px 40px; padding-top:max(16px, env(safe-area-inset-top)); }
+  h1 { font-size:20px; margin:0 0 14px; display:flex; align-items:center; gap:8px; }
+  h1 .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
+  h1 .dot.on { background:#3ddc84; }
+  h1 .where { margin-left:auto; font-size:13px; font-weight:500; color:var(--dim); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+  .label { color:var(--dim); font-size:13px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; }
+  .label button { padding:6px 10px; font-size:13px; }
+  textarea, input[type=text] { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
+  textarea { min-height:60px; resize:vertical; }
+  .row { display:flex; gap:8px; margin-top:10px; }
+  .row > * { flex:1; min-width:0; }
+  button { background:var(--line); color:var(--text); border:0; border-radius:12px; padding:12px 10px; font:inherit; font-weight:600; cursor:pointer; }
+  button:active { transform:scale(.96); }
+  button.primary { background:var(--accent); color:#04121e; }
+  button.big { font-size:22px; padding:14px 6px; }
+  .title { font-weight:700; font-size:17px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; min-height:1.4em; }
+  .time { display:flex; justify-content:space-between; color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--accent); margin:10px 0 4px; }
+  .vol { display:flex; align-items:center; gap:10px; margin-top:8px; }
+  .vol input { flex:1; margin:0; }
+  .vol button { flex:none; padding:8px 12px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; align-items:center; gap:8px; padding:9px 0; border-top:1px solid var(--line); }
+  li:first-child { border-top:0; }
+  li .t { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li.cur .t { color:var(--accent); font-weight:600; }
+  li button { padding:6px 10px; font-size:14px; }
+  .file { display:block; text-align:center; background:var(--line); border-radius:12px; padding:12px; font-weight:600; }
+  .file input { display:none; }
+  progress { width:100%; height:6px; margin-top:8px; display:none; }
+  .dpad { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; max-width:320px; margin:4px auto 0; align-items:center; justify-items:stretch; }
+  .dpad button { height:62px; font-size:22px; padding:0; }
+  .dpad .ok { background:var(--accent); color:#04121e; border-radius:50%; width:78px; height:78px; justify-self:center; font-size:18px; }
+  .apps { display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; }
+  .apps button { flex:none; padding:10px 14px; font-size:14px; }
+  #pad { height:42vh; min-height:220px; background:var(--bg); border:1px dashed var(--line); border-radius:14px; touch-action:none; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:14px; text-align:center; user-select:none; -webkit-user-select:none; }
+  .grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:10px; }
+  .grid button { padding:12px 4px; font-size:15px; }
+  .hide { display:none !important; }
+  .small { font-size:13px; color:var(--dim); }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000d; padding:10px 16px; border-radius:20px; opacity:0; transition:.25s; pointer-events:none; max-width:90%; text-align:center; z-index:9; }
+  #toast.show { opacity:1; }
+  #toast.bad { background:var(--bad); color:#000; }
+  .empty { color:var(--dim); font-size:14px; }
+  details summary { cursor:pointer; color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body>
+<h1><span class="dot" id="dot"></span>Local.Cast <span class="where" id="where"></span></h1>
+
+<!-- Remote: always handy on the TV home screen -->
+<div class="card hide" id="remoteCard">
+  <div class="apps" id="apps"></div>
+  <div class="dpad" style="margin-top:12px">
+    <button onclick="tvKey('back')">↩</button>
+    <button onclick="tvKey('up')">▲</button>
+    <button onclick="tvKey('home')">⌂</button>
+    <button onclick="tvKey('left')">◀</button>
+    <button class="ok" onclick="tvKey('enter')">OK</button>
+    <button onclick="tvKey('right')">▶</button>
+    <button onclick="vol(-5)">🔉</button>
+    <button onclick="tvKey('down')">▼</button>
+    <button onclick="vol(5)">🔊</button>
+  </div>
+</div>
+
+<!-- Touchpad for websites (Netflix ...) -->
+<div class="card hide" id="webCard">
+  <div class="label"><span id="webName">Website</span><button onclick="tvKey('home')">⌂ Home</button></div>
+  <div id="pad">Touchpad<br>Drag = move · Tap = click<br>Two fingers = scroll</div>
+  <div class="grid">
+    <button onclick="key('space')">⏯</button>
+    <button onclick="key('left')">⏪ 10s</button>
+    <button onclick="key('right')">10s ⏩</button>
+    <button onclick="key('f')">⛶ Full</button>
+    <button onclick="key('up')">🔊 +</button>
+    <button onclick="key('down')">🔉 −</button>
+    <button onclick="key('esc')">Esc</button>
+    <button onclick="key('alt+left')">← Back</button>
+    <button onclick="inp({type:'click',button:'right'})">Right click</button>
+    <button onclick="key('tab')">Tab</button>
+    <button onclick="key('backspace')">⌫</button>
+    <button onclick="key('enter')">Enter ⏎</button>
+  </div>
+  <div class="row">
+    <input type="text" id="typeBox" style="flex:3" placeholder="Type on the TV…" autocomplete="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter'){sendText(true)}">
+    <button onclick="sendText(false)">Type</button>
+  </div>
+</div>
+
+<!-- Now playing -->
+<div class="card hide" id="playCard">
+  <div class="label"><span id="state">Now playing</span><button onclick="tvKey('home')" id="homeBtn" class="hide">⌂ Home</button></div>
+  <div class="title" id="title">—</div>
+  <input type="range" id="seek" min="0" max="100" value="0" step="1">
+  <div class="time"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+  <div class="row">
+    <button class="big" onclick="ctl('prev')">⏮</button>
+    <button class="big" onclick="ctl('seek',-10)">↺10</button>
+    <button class="big primary" id="pp" onclick="ctl('toggle')">⏯</button>
+    <button class="big" onclick="ctl('seek',30)">30↻</button>
+    <button class="big" onclick="ctl('next')">⏭</button>
+  </div>
+  <div class="vol">
+    <button id="mute" onclick="ctl('mute')">🔊</button>
+    <input type="range" id="vol" min="0" max="130" value="100">
+  </div>
+  <div class="row">
+    <button onclick="ctl('subs')">Subtitles</button>
+    <button onclick="ctl('audio')">Audio track</button>
+    <button onclick="ctl('stop')">■ Stop</button>
+  </div>
+</div>
+
+<!-- Cast -->
+<div class="card">
+  <div class="label"><span>Paste a link (YouTube, Netflix, .mp4 …)</span></div>
+  <textarea id="url" placeholder="https://…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <div class="row">
+    <button class="primary" onclick="castUrl('now')">▶ Play now</button>
+    <button onclick="castUrl('next')">Play next</button>
+    <button onclick="castUrl('queue')">+ Queue</button>
+  </div>
+  <div class="row">
+    <label class="file">📁 Send a file from this phone
+      <input type="file" id="file" accept="video/*,audio/*,image/*" onchange="upload(this)">
+    </label>
+  </div>
+  <progress id="up" max="100" value="0"></progress>
+</div>
+
+<div class="card hide" id="queueCard">
+  <div class="label"><span>Queue</span><button onclick="ctl('clear')">Clear</button></div>
+  <ul id="queue"></ul>
+</div>
+
+<div class="card">
+  <details id="settings">
+    <summary>Settings &amp; updates</summary>
+    <p class="small" id="version">Version: …</p>
+    <p class="small" id="updMsg"></p>
+    <div class="row"><button onclick="checkUpdate()">⟳ Check for updates</button></div>
+    <p class="small hide" id="apkLine">📱 <a id="apkLink" style="color:var(--accent)" href="#">Download the Android app</a></p>
+  </details>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('token')) { try { localStorage.setItem('lc_token', params.get('token')); } catch (e) {} }
+let token = ''; try { token = localStorage.getItem('lc_token') || ''; } catch (e) {}
+const $ = id => document.getElementById(id);
+const hdr = (extra = {}) => Object.assign(token ? { 'X-LocalCast-Token': token } : {}, extra);
+let seeking = false, volDrag = false, S = {};
+
+function toast(msg, bad) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 2800);
+}
+function fmt(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+}
+async function post(path, body, quiet) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: hdr({ 'Content-Type': 'application/json' }), body: JSON.stringify(body || {}) });
+    const j = await r.json();
+    if (!j.ok && !quiet) toast(j.error || 'Something went wrong', true);
+    return j;
+  } catch (e) { if (!quiet) toast('Can\'t reach the Pi', true); return { ok: false }; }
+}
+async function castUrl(mode) {
+  const text = $('url').value.trim();
+  if (!text) return toast('Paste a link first', true);
+  const j = await post('/api/cast', { url: text, mode });
+  if (j.ok) { toast(j.screen === 'web' ? 'Opening on the TV…' : mode === 'now' ? 'Casting…' : 'Added to queue'); $('url').value = ''; setTimeout(refresh, 500); }
+}
+async function ctl(action, value) { await post('/api/control', { action, value }); setTimeout(refresh, 250); }
+async function tvKey(k) { await post('/api/key', { key: k }); setTimeout(refresh, 400); }
+function vol(d) { if (S.screen === 'web') key(d > 0 ? 'up' : 'down'); else ctl('volrel', d); }
+function inp(body) {
+  return fetch('/api/input', { method: 'POST', headers: hdr({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => { if (!j.ok) toast(j.error, true); else if (j.warning) toast(j.warning, true); return j; })
+    .catch(() => toast('Can\'t reach the Pi', true));
+}
+const key = k => inp({ type: 'key', key: k });
+function sendText(enter) {
+  const t = $('typeBox').value; if (!t && !enter) return;
+  inp({ type: 'text', text: t }).then(() => { if (enter) key('enter'); });
+  $('typeBox').value = '';
+}
+async function checkUpdate() {
+  const j = await post('/api/update');
+  if (j.ok) { toast(j.message); $('updMsg').textContent = j.message; setTimeout(loadUpdate, 8000); }
+}
+async function loadUpdate() {
+  try {
+    const u = await (await fetch('/api/update', { headers: hdr() })).json();
+    $('version').textContent = 'Version: ' + (u.version || 'unknown');
+    const when = u.time ? ' (' + new Date(u.time * 1000).toLocaleString() + ')' : '';
+    $('updMsg').textContent = (u.message || '') + when + (u.auto_update ? ' · Updates also install by themselves every night.' : '');
+    const gh = (u.source || '').match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
+    if (gh) { $('apkLink').href = `https://github.com/${gh[1]}/${gh[2]}/releases/download/app-latest/LocalCast.apk`; $('apkLine').classList.remove('hide'); }
+  } catch (e) {}
+}
+$('settings').addEventListener('toggle', () => { if ($('settings').open) loadUpdate(); });
+
+async function loadApps() {
+  try {
+    const apps = await (await fetch('/apps.json')).json();
+    const row = $('apps'); row.innerHTML = '';
+    for (const a of apps) {
+      const b = document.createElement('button'); b.textContent = a.name;
+      b.onclick = () => post('/api/app', { name: a.name }).then(j => { if (j.ok) toast('Opening ' + a.name + '…'); setTimeout(refresh, 800); });
+      row.append(b);
+    }
+  } catch (e) {}
+}
+
+function upload(input) {
+  const f = input.files[0]; if (!f) return;
+  const bar = $('up'); bar.style.display = 'block'; bar.value = 0;
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/upload');
+  Object.entries(hdr({ 'X-Filename': encodeURIComponent(f.name), 'X-Mode': 'now' })).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+  xhr.upload.onprogress = e => { if (e.lengthComputable) bar.value = e.loaded / e.total * 100; };
+  xhr.onload = () => {
+    bar.style.display = 'none'; input.value = '';
+    let j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) {}
+    j.ok ? toast('Playing ' + f.name) : toast(j.error || 'Upload failed', true);
+    refresh();
+  };
+  xhr.onerror = () => { bar.style.display = 'none'; toast('Upload failed', true); };
+  toast('Sending ' + f.name + '…');
+  xhr.send(f);
+}
+
+$('seek').addEventListener('input', () => { seeking = true; $('pos').textContent = fmt($('seek').value); });
+$('seek').addEventListener('change', async () => { await ctl('seekto', $('seek').value); seeking = false; });
+$('vol').addEventListener('input', () => { volDrag = true; });
+$('vol').addEventListener('change', async () => { await ctl('volume', $('vol').value); volDrag = false; });
+
+// ---- touchpad
+(function () {
+  const pad = $('pad');
+  let last = null, startT = 0, moved = 0, fingers = 0, acc = { x: 0, y: 0 }, sAcc = 0, busy = false;
+  const pt = e => ({ x: e.touches[0].clientX, y: e.touches[0].clientY });
+  const midY = e => (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  setInterval(() => {
+    if (busy) return;
+    const dx = Math.round(acc.x), dy = Math.round(acc.y);
+    if (!dx && !dy) return;
+    acc.x -= dx; acc.y -= dy; busy = true;
+    inp({ type: 'move', dx, dy }).finally(() => { busy = false; });
+  }, 33);
+  pad.addEventListener('touchstart', e => {
+    e.preventDefault(); fingers = Math.max(fingers, e.touches.length);
+    if (e.touches.length === 1) { last = pt(e); startT = Date.now(); moved = 0; fingers = 1; }
+    else if (e.touches.length === 2) { last = { y: midY(e) }; sAcc = 0; }
+  }, { passive: false });
+  pad.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length === 1 && fingers === 1 && last) {
+      const p = pt(e), dx = p.x - last.x, dy = p.y - last.y; last = p;
+      const speed = Math.hypot(dx, dy), gain = 1.6 + Math.min(speed / 12, 2.4);
+      acc.x += dx * gain; acc.y += dy * gain; moved += speed;
+    } else if (e.touches.length === 2 && last) {
+      const y = midY(e); sAcc += y - last.y; last = { y };
+      while (Math.abs(sAcc) >= 28) { const step = sAcc > 0 ? 1 : -1; inp({ type: 'scroll', dy: step }); sAcc -= step * 28; }
+    }
+  }, { passive: false });
+  pad.addEventListener('touchend', e => {
+    e.preventDefault();
+    if (e.touches.length === 0) {
+      const quick = Date.now() - startT < 300;
+      if (fingers === 1 && moved < 10 && quick) inp({ type: 'click', button: 'left' });
+      else if (fingers === 2 && Math.abs(sAcc) < 5 && quick) inp({ type: 'click', button: 'right' });
+      fingers = 0; last = null;
+    }
+  }, { passive: false });
+  let down = null;  // mouse fallback when testing on a computer
+  pad.addEventListener('mousedown', e => { down = { m: 0 }; });
+  pad.addEventListener('mousemove', e => { if (!down) return; acc.x += e.movementX * 2; acc.y += e.movementY * 2; down.m += Math.abs(e.movementX) + Math.abs(e.movementY); });
+  pad.addEventListener('mouseup', () => { if (down && down.m < 6) inp({ type: 'click', button: 'left' }); down = null; });
+  pad.addEventListener('wheel', e => { e.preventDefault(); inp({ type: 'scroll', dy: e.deltaY > 0 ? -1 : 1 }); }, { passive: false });
+})();
+
+function render(s) {
+  S = s;
+  $('dot').className = 'dot' + (s.ok ? ' on' : '');
+  if (!s.ok) { $('where').textContent = s.error || 'Offline'; return; }
+  const sc = s.screen, playing = s.player_ready && !s.idle;
+  $('where').textContent = { home: 'TV: home screen', player: 'TV: playing', web: 'TV: ' + hostOf(s.web_url), plain: playing ? 'TV: playing' : 'TV: ready' }[sc] || '';
+  $('remoteCard').classList.toggle('hide', !s.tv_ui || sc === 'web');
+  $('webCard').classList.toggle('hide', sc !== 'web');
+  $('playCard').classList.toggle('hide', !playing || sc === 'web');
+  $('homeBtn').classList.toggle('hide', !s.tv_ui);
+  $('queueCard').classList.toggle('hide', !(s.playlist && s.playlist.length > 1) || sc === 'web');
+  if (sc === 'web') $('webName').textContent = hostOf(s.web_url);
+  if (!playing) return;
+  $('state').textContent = s.buffering ? 'Buffering…' : s.paused ? 'Paused' : 'Now playing';
+  $('title').textContent = s.title || '…';
+  $('pp').textContent = s.paused ? '▶' : '⏸';
+  $('mute').textContent = s.muted ? '🔇' : '🔊';
+  if (!seeking) {
+    $('seek').max = Math.max(1, Math.floor(s.duration));
+    $('seek').value = Math.floor(s.position);
+    $('pos').textContent = fmt(s.position);
+  }
+  $('dur').textContent = fmt(s.duration);
+  if (!volDrag) $('vol').value = Math.round(s.volume);
+  const q = $('queue'); q.innerHTML = '';
+  for (const it of s.playlist) {
+    const li = document.createElement('li'); if (it.current) li.className = 'cur';
+    const t = document.createElement('span'); t.className = 't'; t.textContent = (it.current ? '▶ ' : '') + it.title;
+    const play = document.createElement('button'); play.textContent = 'Play'; play.onclick = () => ctl('playindex', it.index);
+    const del = document.createElement('button'); del.textContent = '✕'; del.onclick = () => ctl('remove', it.index);
+    li.append(t); if (!it.current) li.append(play); li.append(del); q.append(li);
+  }
+}
+function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'website'; } }
+async function refresh() {
+  try { render(await (await fetch('/api/status', { headers: hdr() })).json()); }
+  catch (e) { render({ ok: false, error: 'Can\'t reach the Pi' }); }
+}
+loadApps(); refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

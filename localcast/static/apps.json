@@ -1,0 +1,8 @@
+[
+  {"name": "Netflix",     "url": "https://www.netflix.com/browse", "color": "#7a1f2b"},
+  {"name": "YouTube",     "url": "https://www.youtube.com",        "color": "#6b2f2f"},
+  {"name": "NPO Start",   "url": "https://npo.nl/start",           "color": "#8a4b14"},
+  {"name": "Videoland",   "url": "https://www.videoland.com",      "color": "#3d2a6b"},
+  {"name": "Prime Video", "url": "https://www.primevideo.com",     "color": "#1f4a6b"},
+  {"name": "Spotify",     "url": "https://open.spotify.com",       "color": "#1f5a3a"}
+]

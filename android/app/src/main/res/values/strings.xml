@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Local.Cast</string>
+    <string name="share_play">Play on TV</string>
+    <string name="share_queue">Add to TV queue</string>
+</resources>

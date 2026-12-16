@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# Local.Cast installer for Raspberry Pi 4 (Raspberry Pi OS Lite, 64-bit). Safe to run again.
+#
+#   sudo ./install.sh
+#   sudo HDMI_PORT=1 ./install.sh                     TV on the second HDMI port
+#   sudo LOCALCAST_REPO=https://github.com/you/localcast.git ./install.sh   enable updates
+#   sudo SKIP_TV_BROWSER=1 ./install.sh               no home screen / Netflix (player only)
+set -euo pipefail
+
+if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
+FROM_UPDATE=0; [[ "${1:-}" == "--from-update" ]] && FROM_UPDATE=1
+
+# Settings: values given now win, then saved ones, then defaults.
+E_HDMI="${HDMI_PORT:-}"; E_PORT="${LOCALCAST_PORT:-}"; E_REPO="${LOCALCAST_REPO:-}"
+E_AUTO="${LOCALCAST_AUTO_UPDATE:-}"; E_TOKEN="${LOCALCAST_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
+[[ -f /etc/default/localcast ]] && . /etc/default/localcast
+RUN_USER="${SUDO_USER:-${LOCALCAST_USER:-pi}}"
+RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
+HDMI_PORT="${E_HDMI:-${HDMI_PORT:-0}}"
+PORT="${E_PORT:-${LOCALCAST_PORT:-8080}}"
+REPO="${E_REPO:-${LOCALCAST_REPO:-}}"
+AUTO_UPDATE="${E_AUTO:-${LOCALCAST_AUTO_UPDATE:-1}}"
+TOKEN="${E_TOKEN:-${LOCALCAST_TOKEN:-}}"
+SKIP_TV="${E_SKIPTV:-${SKIP_TV_BROWSER:-0}}"
+MAX_HEIGHT="${LOCALCAST_MAX_HEIGHT:-1080}"
+SRC="$(cd "$(dirname "$0")" && pwd)"
+ARCH="$(uname -m)"
+REPO_DIR=/opt/localcast-src
+
+echo "==> Installing packages"
+apt-get update
+apt-get install -y mpv python3 avahi-daemon curl unzip gnupg git rsync ca-certificates fonts-dejavu-core
+
+echo "==> Installing latest yt-dlp (the apt version is too old for YouTube)"
+curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+chmod 755 /usr/local/bin/yt-dlp
+
+if [[ "$ARCH" == "aarch64" ]]; then
+  if ! command -v deno >/dev/null; then
+    echo "==> Installing Deno (yt-dlp needs a JavaScript runtime for YouTube)"
+    tmp="$(mktemp -d)"
+    curl -fL https://github.com/denoland/deno/releases/latest/download/deno-aarch64-unknown-linux-gnu.zip -o "$tmp/deno.zip"
+    unzip -o "$tmp/deno.zip" -d /usr/local/bin
+    chmod 755 /usr/local/bin/deno
+    rm -rf "$tmp"
+  fi
+else
+  echo "!! $ARCH detected. Use 64-bit Raspberry Pi OS: YouTube and Chrome need it."
+fi
+
+if [[ "$SKIP_TV" != "1" ]]; then
+  echo "==> TV screen: kiosk window manager + seat manager"
+  apt-get install -y cage seatd libwidevinecdm0 || apt-get install -y cage seatd
+
+  if [[ "$ARCH" == "aarch64" ]] && ! command -v google-chrome-stable >/dev/null; then
+    echo "==> Installing Google Chrome (supported by Netflix, Widevine built in)"
+    install -d -m 755 /etc/apt/keyrings
+    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg
+    echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+      >/etc/apt/sources.list.d/google-chrome.list
+    apt-get update
+    apt-get install -y google-chrome-stable || {
+      echo "!! Chrome could not be installed; using Firefox instead"
+      rm -f /etc/apt/sources.list.d/google-chrome.list
+      apt-get update
+      apt-get install -y firefox || apt-get install -y firefox-esr
+    }
+  fi
+  mkdir -p /etc/firefox/policies   # only used if Chrome isn't there
+  echo '{"policies":{"EncryptedMediaExtensions":{"Enabled":true,"Locked":true},"DisableAppUpdate":true}}' \
+    >/etc/firefox/policies/policies.json
+
+  # seatd lets the kiosk use the screen and input without a desktop login
+  mkdir -p /etc/systemd/system/seatd.service.d
+  printf '[Service]\nExecStart=\nExecStart=%s -g video\n' "$(command -v seatd)" \
+    >/etc/systemd/system/seatd.service.d/localcast.conf
+  systemctl daemon-reload
+  systemctl enable --now seatd
+
+  # Virtual mouse/keyboard for the phone touchpad and remote keys
+  echo uinput >/etc/modules-load.d/localcast-uinput.conf
+  modprobe uinput || true
+  echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' \
+    >/etc/udev/rules.d/60-localcast-uinput.rules
+  udevadm control --reload-rules && udevadm trigger --name-match=uinput || true
+fi
+
+# Default sound output = the TV (used by the browser; mpv picks the device itself)
+if [[ ! -f /etc/asound.conf ]] || grep -q "Local.Cast" /etc/asound.conf; then
+  cat >/etc/asound.conf <<EOF
+# Local.Cast: default sound output = TV (HDMI $HDMI_PORT)
+pcm.!default { type plug; slave.pcm "hdmi:CARD=vc4hdmi${HDMI_PORT},DEV=0" }
+ctl.!default { type hw; card vc4hdmi${HDMI_PORT} }
+EOF
+else
+  echo "!! /etc/asound.conf already exists; left it alone. Browser sound may not go to the TV."
+fi
+
+# ---------------------------------------------------------------- code + updates
+APP_SRC="$SRC"
+if [[ -z "$REPO" && -d "$SRC/.git" ]]; then
+  REPO="$(git -C "$SRC" remote get-url origin 2>/dev/null || true)"
+fi
+if [[ -n "$REPO" && "${LOCALCAST_REPO_SKIP:-0}" != "1" ]]; then
+  echo "==> Setting up over-the-air updates from $REPO"
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    git -C "$REPO_DIR" remote set-url origin "$REPO"
+    git -C "$REPO_DIR" fetch --quiet origin && git -C "$REPO_DIR" reset --quiet --hard '@{u}'
+  else
+    rm -rf "$REPO_DIR"
+    git clone --quiet "$REPO" "$REPO_DIR"
+  fi
+fi
+[[ -d "$REPO_DIR/.git" ]] && APP_SRC="$REPO_DIR"
+
+if [[ $FROM_UPDATE -eq 0 ]]; then
+  echo "==> Copying Local.Cast to /opt/localcast"
+  mkdir -p /opt/localcast
+  rsync -a --delete --exclude __pycache__ "$APP_SRC/localcast/" /opt/localcast/
+  if [[ -d "$APP_SRC/.git" ]]; then
+    git -C "$APP_SRC" log -1 --format='%h · %s · %cs' >/opt/localcast/VERSION
+  else
+    echo "installed $(date +%F)" >/opt/localcast/VERSION
+  fi
+fi
+[[ $FROM_UPDATE -eq 0 ]] && install -m 755 "$APP_SRC/update.sh" /usr/local/sbin/localcast-update
+
+echo "==> Giving $RUN_USER access to screen, video decoder, audio and input"
+usermod -aG video,render,audio,input "$RUN_USER"
+install -d -m 775 -o root -g "$RUN_USER" /var/lib/localcast
+
+echo "==> Saving settings to /etc/default/localcast"
+cat >/etc/default/localcast <<EOF
+# Local.Cast settings. After changing: sudo systemctl restart localcast
+LOCALCAST_USER=$RUN_USER
+LOCALCAST_PORT=$PORT
+LOCALCAST_MAX_HEIGHT=$MAX_HEIGHT
+HDMI_PORT=$HDMI_PORT
+LOCALCAST_MPV_EXTRA="--audio-device=alsa/hdmi:CARD=vc4hdmi${HDMI_PORT},DEV=0"
+LOCALCAST_TV_UI=$([[ "$SKIP_TV" == "1" ]] && echo 0 || echo 1)
+LOCALCAST_TOKEN=$TOKEN
+LOCALCAST_REPO=$REPO
+LOCALCAST_AUTO_UPDATE=$AUTO_UPDATE
+EOF
+chmod 640 /etc/default/localcast
+chgrp "$RUN_USER" /etc/default/localcast
+
+echo "==> Creating the services"
+cat >/etc/systemd/system/localcast.service <<EOF
+[Unit]
+Description=Local.Cast
+After=network-online.target sound.target seatd.service
+Wants=network-online.target
+
+[Service]
+User=$RUN_USER
+Environment=HOME=$RUN_HOME
+EnvironmentFile=/etc/default/localcast
+# Keep yt-dlp current on every start (YouTube changes often). Failure is ignored.
+ExecStartPre=+-/usr/local/bin/yt-dlp -U
+ExecStart=/usr/bin/python3 /opt/localcast/server.py
+KillMode=control-group
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/localcast-update.service <<EOF
+[Unit]
+Description=Local.Cast over-the-air update
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/localcast-update
+EOF
+
+cat >/etc/systemd/system/localcast-update.path <<EOF
+[Unit]
+Description=Run a Local.Cast update when the remote or Claude asks for one
+
+[Path]
+PathModified=/var/lib/localcast/update-request
+Unit=localcast-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/localcast-update.timer <<EOF
+[Unit]
+Description=Nightly Local.Cast update check
+
+[Timer]
+OnCalendar=*-*-* 04:17
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+cat >/etc/avahi/services/localcast.service <<EOF
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name>Local.Cast</name>
+  <service><type>_localcast._tcp</type><port>$PORT</port><txt-record>path=/</txt-record></service>
+  <service><type>_http._tcp</type><port>$PORT</port></service>
+</service-group>
+EOF
+
+# Hide the console text and blinking cursor behind the TV screen
+if [[ -f /boot/firmware/cmdline.txt ]] && ! grep -q "vt.global_cursor_default=0" /boot/firmware/cmdline.txt; then
+  sed -i 's/$/ consoleblank=0 vt.global_cursor_default=0 quiet loglevel=3/' /boot/firmware/cmdline.txt
+fi
+if [[ "$(systemctl get-default)" == "graphical.target" ]]; then
+  echo "==> Desktop detected: switching to console boot so Local.Cast can use the screen"
+  systemctl set-default multi-user.target
+fi
+
+systemctl daemon-reload
+systemctl enable localcast.service localcast-update.path
+if [[ "$AUTO_UPDATE" == "1" ]]; then systemctl enable --now localcast-update.timer; else systemctl disable --now localcast-update.timer 2>/dev/null || true; fi
+systemctl start localcast-update.path
+systemctl restart avahi-daemon
+
+[[ $FROM_UPDATE -eq 1 ]] && exit 0
+IP="$(hostname -I | awk '{print $1}')"
+echo
+echo "Done! Reboot once:  sudo reboot"
+echo "Then open on your phone:  http://$IP:$PORT   (or http://$(hostname).local:$PORT)"
+[[ -z "$REPO" ]] && echo "Updates are off. To turn them on, re-run with LOCALCAST_REPO=<your git repo url>."
+exit 0
