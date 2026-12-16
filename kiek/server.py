@@ -7,6 +7,7 @@
 - /mcp     an MCP server so Claude can control the TV
 Standard library only.
 """
+import hmac
 import json
 import re
 import shutil
@@ -14,7 +15,7 @@ import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import core
 import mcp_tools
@@ -37,7 +38,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         if self.path.startswith(("/api/status", "/api/input", "/api/history")):
             return
-        super().log_message(fmt, *args)
+        # never write a password from an old-style ?token= link to the log
+        super().log_message(fmt, *(re.sub(r"token=[^&\s]+", "token=***", str(a)) for a in args))
 
     def _send(self, code, body=b"", ctype="application/json", headers=None):
         if isinstance(body, (dict, list)):
@@ -61,10 +63,12 @@ class Handler(BaseHTTPRequestHandler):
     def _authorized(self):
         if not TOKEN or self._local():
             return True
-        q = parse_qs(urlparse(self.path).query)
         auth = self.headers.get("Authorization", "")
-        return (self.headers.get("X-Kiek-Token") == TOKEN or q.get("token", [""])[0] == TOKEN
-                or auth == f"Bearer {TOKEN}")
+        given = (self.headers.get("X-Kiek-Token")
+                 or (auth[7:].strip() if auth[:7].lower() == "bearer " else "")
+                 # old links (?token=...); new links put it after the # so it never reaches the server or its logs
+                 or parse_qs(urlparse(self.path).query).get("token", [""])[0])
+        return hmac.compare_digest(given.encode(), TOKEN.encode())
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -91,11 +95,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "name": "Kiek", "version": core.version(),
                                     "app_version": core.APP_VERSION,
                                     "id": core.device_id(), "hostname": socket.gethostname(),
-                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
+                                    "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}",
+                                    "auth": bool(TOKEN)})
         if not self._authorized():
             return self._send(401, {"ok": False, "error": "bad token"})
         if path == "/api/status":
-            return self._send(200, core.status())
+            s = core.status()
+            if self._local():  # the TV page: its QR code pairs a phone in one scan
+                s["pair_url"] = s["address"] + (f"/#token={quote(TOKEN, safe='')}" if TOKEN else "/")
+                s["token"] = TOKEN
+            return self._send(200, s)
         if path == "/api/history":
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":

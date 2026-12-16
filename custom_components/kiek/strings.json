@@ -4,23 +4,27 @@
     "step": {
       "user": {
         "title": "Add your Kiek TV",
-        "description": "Enter the address shown in the corner of the Kiek home screen.",
-        "data": { "host": "Address", "port": "Port", "token": "Password (only if you set one)" }
+        "description": "Enter the address and password shown in the corner of the Kiek home screen. You can also paste the whole link from the TV's QR code into the address field.",
+        "data": { "host": "Address", "port": "Port", "token": "Password (leave empty if the TV shows none)" }
       },
       "zeroconf_confirm": {
         "title": "Kiek found",
-        "description": "Add the Kiek TV **{name}** ({host}) to Home Assistant?",
-        "data": { "token": "Password (only if you set one)" }
+        "description": "Add the Kiek TV **{name}** ({host}) to Home Assistant?"
+      },
+      "zeroconf_auth": {
+        "title": "Kiek found",
+        "description": "The Kiek TV **{name}** ({host}) has a password. It's shown on the TV, under the address in the corner of the home screen.",
+        "data": { "token": "Password" }
       },
       "reauth_confirm": {
         "title": "Kiek password",
-        "description": "The password of this Kiek TV changed. Enter the new one.",
+        "description": "**{name}** needs a new password. It's shown on the TV, under the address in the corner of the home screen.",
         "data": { "token": "Password" }
       }
     },
     "error": {
       "cannot_connect": "Can't reach Kiek at that address. Is the Pi on?",
-      "invalid_auth": "Wrong password."
+      "invalid_auth": "Wrong password. Check the one shown on the TV."
     },
     "abort": {
       "already_configured": "This TV is already in Home Assistant.",

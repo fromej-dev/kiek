@@ -48,15 +48,18 @@ Variations:
 
 - TV on the other HDMI port: `sudo HDMI_PORT=1 ./install.sh`
 - Player only, without home screen or Netflix: `sudo SKIP_TV_BROWSER=1 ./install.sh`
+- No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
 
-After the reboot the TV shows the home screen, with the remote's address and a QR code in the bottom-right corner.
+After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
 
 ## The Android app
 
 The app is built by GitHub from the `android/` folder. The newest version is always at **https://github.com/fromej-dev/kiek/releases/download/app-latest/Kiek.apk**. The remote page also links to it under **Settings & updates**.
 
 1. Open the release page on your phone and tap **Kiek.apk**. Allow installing from your browser when Android asks.
-2. Open **Kiek**. It finds the TV on your Wi-Fi by itself. If it doesn't, type the address shown on the TV.
+2. Open **Kiek**. It finds the TV on your Wi-Fi by itself and asks for the password shown on the TV. If it can't find the TV, type the address and password shown on the TV (or paste the link from the QR code).
+
+Already opened the remote in your phone's browser by scanning the QR code? Tap **Settings → Open app** there to hand the address and password to the app.
 
 What you get:
 
@@ -181,7 +184,7 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 }
 ```
 
-On Windows, use `"command": "python"` and a Windows path. If you set a password (see below), add it as a third item in `args`.
+On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
 **What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; and check for and install updates.
 
@@ -240,16 +243,20 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 |---|---|---|
 | `KIEK_PORT` | 8080 | Port for the remote, the app and MCP |
 | `KIEK_MAX_HEIGHT` | 1080 | Highest video quality to fetch; 4K stutters on a Pi 4 |
-| `KIEK_TOKEN` | (empty) | Optional password for the remote, the app and MCP |
+| `KIEK_TOKEN` | random | Password for the remote, the app, Home Assistant and MCP. `off` = no password |
 | `KIEK_TV_UI` | 1 | 0 = player only, no home screen |
 | `KIEK_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
 | `KIEK_REPO` | (empty) | Where updates come from |
 
-**Password:** anyone on your Wi-Fi can use Kiek. To lock it, set `KIEK_TOKEN=some-secret`. Then:
+**Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
-- In the browser, open the remote once as `http://<pi>:8080/?token=some-secret`.
-- In the app, enter the password under **Change TV**.
-- For MCP, add `--header "Authorization: Bearer some-secret"` in Claude Code, or pass the password as the bridge's third argument.
+- **Browser:** scan the QR code, or open the remote and type the password when it asks. It's remembered.
+- **App:** it asks for the password the first time, or when it changes. **Change TV** also takes it, or paste the link from the QR code into the address field.
+- **Home Assistant:** discovery finds the TV, then asks for the password. If it changes later, Home Assistant shows a **Re-authenticate** notice that asks for the new one.
+- **MCP:** add `--header "Authorization: Bearer <password>"` in Claude Code, or pass the password as the bridge's third argument.
+- **Change it:** set a new `KIEK_TOKEN` in `/etc/default/kiek` and run `sudo systemctl restart kiek`. **Turn it off:** `KIEK_TOKEN=off`.
+- **Installed before passwords were the default?** Updates don't add one, so nothing changes until you choose to: run `sudo ./install.sh` again (it then creates one and prints it) or set `KIEK_TOKEN` yourself.
+- The TV's own home screen talks to Kiek on the Pi itself (127.0.0.1), which never needs the password.
 
 ## Troubleshooting
 
@@ -293,7 +300,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
 | `GET /api/youtube/search?query=…&limit=10`, `POST /api/youtube/search` | YouTube results without playing: `{"results": [{"id", "url", "title", "channel", "duration", "thumb", "live"}]}`. Play one with `/api/cast` |
-| `GET /api/info` | name, version and device id (no password needed) |
+| `GET /api/info` | name, version, device id and `auth` (whether a password is needed); no password needed |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status; start an update check |
 | `POST /mcp` | MCP (Streamable HTTP) |

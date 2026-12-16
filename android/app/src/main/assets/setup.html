@@ -77,8 +77,8 @@
     <summary>Enter the address yourself <svg class="i"><use href="#down"/></svg></summary>
     <label class="field"><span>Address shown on your TV</span>
       <input id="addr" placeholder="192.168.1.50:8080" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-    <label class="field"><span>Password (only if you set one)</span>
-      <input id="tok" type="password" placeholder="Optional" autocomplete="off"></label>
+    <label class="field"><span>Password shown on your TV</span>
+      <input id="tok" placeholder="Under the address on the TV" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <button class="primary" onclick="manual()">Connect</button>
   </details>
   <div class="err" id="err"></div>
@@ -137,18 +137,29 @@ window.lc = {
       $('manual').open = true;
     }
   },
-  connectFailed(msg) {
+  connectFailed(msg, base) {
     if (busyCard) busyCard.classList.remove('busy'); busyCard = null;
     A.haptic('reject');
     $('err').textContent = msg;
     $('status').innerHTML = '<span>Try again, or enter the address yourself</span>';
-    if (/password/i.test(msg)) { $('manual').open = true; $('tok').focus(); }
+    if (/password/i.test(msg)) {
+      if (base) $('addr').value = base.replace('http://', '');
+      $('manual').open = true; $('tok').focus();
+    }
   },
 };
 const saved = A.savedAddress(); if (saved) $('addr').value = saved.replace('http://', '');
 const savedTok = A.savedToken(); if (savedTok) $('tok').value = savedTok;
-if (location.hash.startsWith('#msg=')) { $('err').textContent = decodeURIComponent(location.hash.slice(5)); }
-search();
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.get('msg')) {
+  $('err').textContent = h.get('msg');
+  if (/password/i.test(h.get('msg'))) { $('manual').open = true; setTimeout(() => $('tok').focus(), 300); }
+}
+if (h.get('address')) {  // opened from a kiek:// link: connect straight away
+  $('addr').value = h.get('address').replace('http://', ''); $('tok').value = h.get('token') || '';
+  $('manual').open = true; $('hero').classList.remove('searching');
+  connect(h.get('address'), h.get('token') || '');
+} else search();
 </script>
 </body>
 </html>

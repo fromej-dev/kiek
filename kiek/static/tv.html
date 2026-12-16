@@ -66,7 +66,7 @@
     </div>
     <div class="connect">
       <div id="qr"></div>
-      <div><div class="addr" id="addr">…</div><div class="sub">Scan to open the remote</div></div>
+      <div><div class="addr" id="addr">…</div><div class="sub" id="pw"></div><div class="sub">Scan to open the remote</div></div>
     </div>
   </footer>
 </div>
@@ -147,9 +147,12 @@ document.addEventListener('keydown', e => {
 async function poll() {
   try {
     const s = await (await fetch('/api/status')).json();
-    if (s.address && s.address !== addressShown) {
-      addressShown = s.address; $('addr').textContent = s.address.replace('http://', '');
-      if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(s.address); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); }
+    // pair_url carries the password after the # (only the TV itself gets it), so one scan pairs a phone
+    const pair = s.pair_url || s.address;
+    if (pair && pair !== addressShown) {
+      addressShown = pair; $('addr').textContent = s.address.replace('http://', '');
+      $('pw').textContent = s.token ? 'Password: ' + s.token : '';
+      if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(pair); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); }
       else $('qr').style.display = 'none';
     }
     const playing = s.player_ready && !s.idle;   // audio plays "behind" the home screen
