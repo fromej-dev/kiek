@@ -85,7 +85,7 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 
 | Entity / action | What it does |
 |---|---|
-| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …) |
+| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …). **Turn on/off** switches the TV itself, if HDMI-CEC works (see below) |
 | Media browser | Apps, recently played, **Search YouTube** (Home Assistant 2025.2 or newer), and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
@@ -186,9 +186,23 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
+
+## HDMI-CEC (TV power and the TV's own remote)
+
+Over the HDMI cable, Kiek can:
+
+- **Wake the TV and switch it to the Pi** when you cast something or open an app.
+- **Turn the TV on or off:** in the remote's Settings, from Home Assistant (the media player's on/off) and from Claude.
+- **Listen to the TV's own remote:** arrows, OK, back, home/menu, play, pause, stop, fast-forward and rewind control Kiek, just like the phone remote. Select the Pi as the input first.
+
+You need to **turn on CEC in the TV's settings**. Every brand has its own name for it: Anynet+ (Samsung), Bravia Sync (Sony), SimpLink (LG), EasyLink (Philips), Viera Link (Panasonic), Regza Link (Toshiba), CEC or HDMI control on most others. Some TVs also need "auto power on" or "device auto power" turned on.
+
+The installer adds `cec-ctl` (package `v4l-utils`) and uses `/dev/cec0` for HDMI0 or `/dev/cec1` for HDMI1, following `HDMI_PORT`. Without a working CEC connection, everything else keeps working and the on/off buttons stay hidden.
+
+To check it by hand: `cec-ctl -d /dev/cec0 --playback -o Kiek` then `cec-ctl -d /dev/cec0 -S` lists the devices on the HDMI bus. If the TV isn't listed, CEC is off on the TV or the cable doesn't carry it.
 
 ## Updates (over the air)
 
@@ -247,6 +261,10 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_TV_UI` | 1 | 0 = player only, no home screen |
 | `KIEK_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
 | `KIEK_REPO` | (empty) | Where updates come from |
+| `KIEK_CEC` | 1 | 0 = never talk to the TV over HDMI-CEC |
+| `KIEK_CEC_WAKE_ON_CAST` | 1 | 0 = don't switch the TV on and to the Pi when something starts |
+| `KIEK_CEC_KEYS` | 1 | 0 = ignore the TV's own remote |
+| `KIEK_CEC_DEVICE` | `/dev/cec<HDMI_PORT>` | The CEC device to use |
 
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
@@ -264,6 +282,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
+- **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
 - **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
@@ -277,6 +296,7 @@ kiek/              the Pi app → /opt/kiek
   core.py               TV screen, player, history, actions
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
+  cec.py                HDMI-CEC: TV on/off, switch input, the TV's own remote
   static/               remote page, TV home screen, apps.json
 mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
 custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json; brand/ holds its icon and logo)
@@ -300,7 +320,8 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `GET /api/history`, `POST /api/history/play` | recent items; `{"index"}` replays one |
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
 | `GET /api/youtube/search?query=…&limit=10`, `POST /api/youtube/search` | YouTube results without playing: `{"results": [{"id", "url", "title", "channel", "duration", "thumb", "live"}]}`. Play one with `/api/cast` |
-| `GET /api/info` | name, version, device id and `auth` (whether a password is needed); no password needed |
+| `GET /api/info` | name, version, device id, `auth` (whether a password is needed) and `cec` (whether HDMI-CEC works); no password needed |
+| `POST /api/tv_power` | `{"action": "on" \| "off" \| "status"}`: TV power over HDMI-CEC; `GET` = status |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status; start an update check |
 | `POST /mcp` | MCP (Streamable HTTP) |

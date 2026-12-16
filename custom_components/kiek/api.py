@@ -85,5 +85,9 @@ class KiekClient:
         if enter:
             await self._request("POST", "/api/input", {"type": "key", "key": "enter"})
 
+    async def tv_power(self, action: str) -> dict:
+        """HDMI-CEC: action is on, off or status."""
+        return await self._request("POST", "/api/tv_power", {"action": action})
+
     async def check_update(self) -> dict:
         return await self._request("POST", "/api/update", {})

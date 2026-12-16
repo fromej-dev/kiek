@@ -87,6 +87,10 @@ TOOLS = [
                     "If there is one, Kiek restarts (about a minute) and rolls back by itself if the new "
                     "version doesn't start. Call get_update_status afterwards to see the result.",
      "inputSchema": _obj({})},
+    {"name": "tv_power",
+     "description": "Switch the TV itself on or off (standby) over HDMI-CEC, or ask whether it is on. "
+                    "'on' also switches the TV's input to the Pi. Only works if the TV has CEC turned on.",
+     "inputSchema": _obj({"action": {"type": "string", "enum": ["on", "off", "status"]}}, ["action"])},
     {"name": "type_text",
      "description": "Type text into the focused field in the TV browser (e.g. a search box). enter=true presses Enter after.",
      "inputSchema": _obj({"text": {"type": "string"}, "enter": {"type": "boolean", "default": False}}, ["text"])},
@@ -164,6 +168,16 @@ def call_tool(name, a):
     if name == "update_kiek":
         core.request_update()
         return "Update check started. If there is a new version, Kiek restarts within a minute; ask get_update_status after that."
+    if name == "tv_power":
+        c, action = core.cec, a["action"]
+        if not c.state()["cec"]:
+            raise RuntimeError("HDMI-CEC isn't available on the Pi (cec-ctl missing, CEC off, or no TV found)")
+        if action == "status":
+            return f"The TV is {c.query_power() or 'in an unknown state (it did not answer)'}"
+        if action not in ("on", "off"):
+            raise ValueError("action must be on, off or status")
+        c.request(action)
+        return "Turning the TV on and switching to the Pi" if action == "on" else "Turning the TV off"
     if name == "type_text":
         skipped = core.tv_input.type(a["text"])
         if a.get("enter"):

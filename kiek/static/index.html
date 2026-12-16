@@ -391,6 +391,8 @@
   <h3>Settings</h3>
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-tv"/></svg></div><div class="grow"><div class="k">Your TV</div><div class="v" id="setAddr">…</div></div>
     <button class="pill hide" id="changeTv" onclick="Android.changeTv()">Change</button></div>
+  <div class="rowline hide" id="cecRow"><div class="ic"><svg class="i"><use href="#i-tv"/></svg></div><div class="grow"><div class="k">TV power (HDMI-CEC)</div><div class="v" id="cecState">…</div></div>
+    <button class="pill" onclick="tvPower('on')">On</button><button class="pill" onclick="tvPower('off')">Off</button></div>
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-refresh"/></svg></div><div class="grow"><div class="k">Version on the TV</div><div class="v" id="setVer">…</div><div class="k" id="setUpd" style="margin-top:4px"></div></div></div>
   <div class="rowline hide" id="apkRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Android app</div><div class="v" id="appVer">Get the latest version</div></div>
     <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg>Get</a></div>
@@ -641,6 +643,8 @@ async function loadRecent(force) {
 async function loadSettings() {
   $('setAddr').textContent = S.address ? S.address.replace('http://', '') : location.host;
   $('changeTv').classList.toggle('hide', !APP);
+  $('cecRow').classList.toggle('hide', !S.cec);
+  if (S.cec) $('cecState').textContent = S.tv_power ? 'The TV is ' + S.tv_power : 'On/off from here';
   try {
     const u = await (await fetch('/api/update', { headers: hdr() })).json();
     $('setVer').textContent = u.version || 'unknown';
@@ -659,6 +663,11 @@ async function loadSettings() {
       $('openAppRow').classList.remove('hide');
     }
   } catch (e) {}
+}
+async function tvPower(action) {
+  buzz('confirm');
+  const j = await post('/api/tv_power', { action });
+  if (j.ok) { $('cecState').textContent = 'The TV is ' + j.power; toast(action === 'on' ? 'Turning the TV on' : 'Turning the TV off'); }
 }
 async function checkUpdate() {
   buzz('confirm');
