@@ -23,6 +23,9 @@ from urllib.request import Request, urlopen
 from tvinput import TvInput
 
 # ---------------------------------------------------------------- settings
+# The Pi app's release number: the one place to bump when the Pi app changes.
+# (version() below is the git build stamp that update.sh writes.)
+APP_VERSION = "1.2"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 TOKEN = os.environ.get("KIEK_TOKEN", "")  # optional shared secret
 DATA_DIR = Path(os.environ.get("KIEK_DATA", str(Path.home() / ".kiek")))
@@ -593,6 +596,7 @@ def update_status():
     except Exception:
         pass
     st["version"] = version()
+    st["app_version"] = APP_VERSION
     st["available"] = UPDATE_DIR.is_dir() and os.access(UPDATE_DIR, os.W_OK)
     st["auto_update"] = os.environ.get("KIEK_AUTO_UPDATE", "1") == "1"
     st["source"] = os.environ.get("KIEK_REPO", "")

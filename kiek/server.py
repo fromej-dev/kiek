@@ -32,7 +32,7 @@ STATIC_FILES = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Kiek/1.2"
+    server_version = f"Kiek/{core.APP_VERSION}"
 
     def log_message(self, fmt, *args):
         if self.path.startswith(("/api/status", "/api/input", "/api/history")):
@@ -89,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(405, {"error": "Use POST"}, headers={"Allow": "POST"})
         if path == "/api/info":
             return self._send(200, {"ok": True, "name": "Kiek", "version": core.version(),
+                                    "app_version": core.APP_VERSION,
                                     "id": core.device_id(), "hostname": socket.gethostname(),
                                     "tv_ui": core.tv.enabled, "address": f"http://{core.lan_ip()}:{core.PORT}"})
         if not self._authorized():

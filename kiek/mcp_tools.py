@@ -183,7 +183,7 @@ def handle(msg):
         return _result(id_, {
             "protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[1],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "kiek", "title": "Kiek TV", "version": "1.1.0"},
+            "serverInfo": {"name": "kiek", "title": "Kiek TV", "version": core.APP_VERSION},
             "instructions": INSTRUCTIONS,
         })
     if method == "ping":
