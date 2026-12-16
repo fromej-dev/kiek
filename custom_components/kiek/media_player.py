@@ -77,7 +77,7 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "media")
-        self._last_pos = None
+        self._last_pos = None  # (position, paused) of the last update
         self._pos_at = None
 
     # ------------------------------------------------------------ state
@@ -158,7 +158,10 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        pos = self._s.get("position")
+        # Each update carries a freshly read position. Home Assistant counts forward
+        # from media_position_updated_at, so restamp it whenever the position or the
+        # pause state changes (also on resume, when the position itself is unchanged).
+        pos = (self._s.get("position"), bool(self._s.get("paused")))
         if pos != self._last_pos:
             self._last_pos, self._pos_at = pos, dt_util.utcnow()
         super()._handle_coordinator_update()

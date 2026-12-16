@@ -257,6 +257,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | Call | What it does |
 |---|---|
 | `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue |
+| `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
 | `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |
 | `POST /api/control` | `{"action": "toggle" \| "pause" \| "play" \| "stop" \| "next" \| "prev" \| "seek" \| "seekto" \| "volume" \| "volrel" \| "mute" \| "subs" \| "audio" \| "playindex" \| "remove" \| "clear", "value"}` |

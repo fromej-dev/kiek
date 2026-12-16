@@ -4,6 +4,7 @@
 - /        phone remote page
 - /tv      the TV home screen (shown on the TV itself)
 - /api/*   the API used by the remote page, the TV page and the Android app
+           (/api/events pushes live status as Server-Sent Events)
 - /mcp     an MCP server so Claude can control the TV
 Standard library only.
 """
@@ -17,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import core
+import events
 import mcp_tools
 from core import STATIC, TOKEN, UPLOAD_DIR
 
@@ -35,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "Kiek/1.2"
 
     def log_message(self, fmt, *args):
-        if self.path.startswith(("/api/status", "/api/input", "/api/history")):
+        if self.path.startswith(("/api/status", "/api/input", "/api/history", "/api/events")):
             return
         super().log_message(fmt, *args)
 
@@ -95,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, {"ok": False, "error": "bad token"})
         if path == "/api/status":
             return self._send(200, core.status())
+        if path == "/api/events":
+            return events.stream(self)
         if path == "/api/history":
             return self._send(200, {"ok": True, "items": core.history.list()})
         if path == "/api/update":
