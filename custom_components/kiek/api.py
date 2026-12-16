@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import AsyncIterator
 from typing import Any
 
 import aiohttp
@@ -49,6 +51,26 @@ class KiekClient:
 
     async def history(self) -> list[dict]:
         return (await self._request("GET", "/api/history")).get("items", [])
+
+    @contextlib.asynccontextmanager
+    async def events(self) -> AsyncIterator[aiohttp.ClientResponse]:
+        """Opens the live event stream (Server-Sent Events). The Pi sends a
+        keep-alive every 15 s, so a silent minute means the connection is gone."""
+        headers = {"Accept": "text/event-stream"}
+        if self._token:
+            headers["X-Kiek-Token"] = self._token
+        try:
+            async with self._session.get(
+                self.base + "/api/events", headers=headers,
+                timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60),
+            ) as resp:
+                if resp.status == 401:
+                    raise KiekAuthError("Wrong password")
+                if resp.status != 200:
+                    raise KiekError(f"No event stream (HTTP {resp.status})")
+                yield resp
+        except aiohttp.ClientError as err:
+            raise KiekError(f"Can't reach Kiek: {err}") from err
 
     # actions
     async def cast(self, url: str, mode: str = "now") -> dict:

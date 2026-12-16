@@ -125,9 +125,9 @@ async function loadApps() {
   render();
 }
 
-async function loadRecent() {
-  let items = [];
-  try { items = (await (await fetch('/api/history')).json()).items || []; } catch (e) { return; }
+async function loadRecent(given) {
+  let items = given || [];
+  if (!given) try { items = (await (await fetch('/api/history')).json()).items || []; } catch (e) { return; }
   const key = JSON.stringify(items.map(i => [i.url, i.title, i.pos]));
   if (key === recentKey) return;
   recentKey = key;
@@ -166,12 +166,15 @@ document.addEventListener('keydown', e => {
 });
 
 async function poll() {
+  try { show(await (await fetch('/api/status')).json()); } catch (e) {}
+}
+function show(s) {
   try {
-    const s = await (await fetch('/api/status')).json();
-    // pair_url carries the password after the # (only the TV itself gets it), so one scan pairs a phone
-    const pair = s.pair_url || s.address;
-    if (pair && pair !== addressShown) {
-      addressShown = pair; $('addr').textContent = s.address.replace('http://', '');
+    // pair_url carries the password after the # (only the TV itself gets it, from /api/status), so one scan
+    // pairs a phone. Live events don't carry it: if the address changed, fetch it with poll().
+    if (s.pair_url === undefined) { if (s.address && !addressShown.startsWith(s.address)) poll(); }
+    else if (s.pair_url !== addressShown) {
+      const pair = s.pair_url; addressShown = pair; $('addr').textContent = s.address.replace('http://', '');
       $('pw').textContent = s.token ? 'Password: ' + s.token : '';
       if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(pair); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); }
       else $('qr').style.display = 'none';
@@ -188,8 +191,20 @@ function tick() {
   $('date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 }
 tick(); setInterval(tick, 10000);
-loadApps(); loadRecent(); poll();
-setInterval(loadRecent, 4000); setInterval(poll, 2000); setInterval(loadApps, 10000);
+// Live updates over /api/events; polling only while that stream is down.
+let live = false, es = null, esDelay = 2000;
+function connectLive() {
+  if (!window.EventSource) return;
+  es = new EventSource('/api/events');
+  es.addEventListener('status', e => { live = true; esDelay = 2000; try { show(JSON.parse(e.data)); } catch (err) {} });
+  es.addEventListener('history', e => { try { loadRecent(JSON.parse(e.data).items || []); } catch (err) {} });
+  es.onerror = () => {
+    live = false;
+    if (es.readyState === EventSource.CLOSED) { setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
+  };
+}
+loadApps(); loadRecent(); poll(); connectLive();
+setInterval(() => { if (!live) loadRecent(); }, 4000); setInterval(() => { if (!live) poll(); }, 2000); setInterval(loadApps, 10000);
 window.addEventListener('focus', () => { loadRecent(); poll(); });
 </script>
 </body>

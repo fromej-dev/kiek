@@ -747,9 +747,9 @@ async function installApp(current) {
   toast(j.kind === 'pwa' ? a.name + ' added as an app' : a.name + ' added as a bookmark');
   loadApps();
 }
-async function loadRecent(force) {
-  let items = [];
-  try { items = (await (await fetch('/api/history', { headers: hdr() })).json()).items || []; } catch (e) { return; }
+async function loadRecent(force, given) {
+  let items = given || [];
+  if (!given) try { items = (await (await fetch('/api/history', { headers: hdr() })).json()).items || []; } catch (e) { return; }
   const k = JSON.stringify(items.map(i => [i.url, i.title, i.time, i.pos]));
   if (k === recentKey && !force) return; recentKey = k;
   const box = $('recent'); box.innerHTML = '';
@@ -965,7 +965,7 @@ $('vol').addEventListener('change', async () => { await post('/api/control', { a
 
 // ------------------------------------------------------------------ render
 function render(s) {
-  S = s;
+  S = s; s._at = performance.now();   // when we got it, to count the position forward
   showSleep(s.sleep_at);
   $('skeleton').classList.add('hide');
   const sc = s.screen, playing = s.player_ready && !s.idle;
@@ -1052,9 +1052,35 @@ function unlock() {
 loadApps(); refresh();
 try { const t = params.get('tab') || sessionStorage.getItem('lc_tab'); if (t && t !== 'remote' && $('tab-' + t)) showTab(t); } catch (e) {}
 if (params.get('sheet')) setTimeout(() => openSheet(params.get('sheet')), 300);
-setInterval(() => { if (!document.hidden) refresh(); }, 1000);
-setInterval(() => { if (!document.hidden && $('tab-library').classList.contains('active')) loadRecent(); }, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+// Live updates: the Pi pushes changes over /api/events. Polling only runs while that stream is down.
+let es = null, live = false, esRetry = null, esDelay = 2000;
+function connectLive() {
+  clearTimeout(esRetry);
+  if (es || !window.EventSource || document.hidden) return;
+  es = new EventSource('/api/events' + (token ? '?token=' + encodeURIComponent(token) : ''));
+  es.addEventListener('status', e => {
+    live = true; esDelay = 2000; fails = 0; $('offline').classList.add('hide');
+    try { render(JSON.parse(e.data)); } catch (err) {}
+  });
+  es.addEventListener('history', e => { try { loadRecent(false, JSON.parse(e.data).items || []); } catch (err) {} });
+  es.onerror = () => {
+    live = false;                      // polling takes over until the stream is back
+    if (es.readyState === EventSource.CLOSED) { es = null; esRetry = setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
+  };
+}
+function dropLive() { if (es) es.close(); es = null; live = false; clearTimeout(esRetry); }
+// count the seek bar forward between updates
+setInterval(() => {
+  const s = S;
+  if (seeking || !s._at || !s.player_ready || s.idle || s.paused || s.buffering) return;
+  let p = (s.position || 0) + (performance.now() - s._at) / 1000;
+  if (s.duration) p = Math.min(p, s.duration);
+  $('seek').value = Math.floor(p); $('pos').textContent = fmt(p); setRange($('seek'));
+}, 500);
+setInterval(() => { if (!document.hidden && !live) refresh(); }, 1000);
+setInterval(() => { if (!document.hidden && !live && $('tab-library').classList.contains('active')) loadRecent(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); connectLive(); } });
+connectLive();
 </script>
 </body>
 </html>

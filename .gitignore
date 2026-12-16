@@ -7,3 +7,4 @@ android/local.properties
 .idea/
 *.iml
 .pytest_cache/
+.claude/worktrees/
