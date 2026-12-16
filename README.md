@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/kiek-logo-white.svg">
+    <img src="assets/logo/kiek-logo.svg" alt="Kiek" width="360">
+  </picture>
+</p>
+
 # Kiek
 
 *kiek* (Dutch, informal): to have a look.
@@ -239,9 +246,10 @@ kiek/              the Pi app → /opt/kiek
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
   static/               remote page, TV home screen, apps.json
 mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
-custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json)
+custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json; brand/ holds its icon and logo)
 android/                Android app source (Java, no extra libraries)
 .github/workflows/android.yml builds the APK on GitHub
+assets/logo/            logo, TV mark and app icon (SVG and PNG)
 ```
 
 ## API
