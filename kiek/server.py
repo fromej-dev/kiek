@@ -181,6 +181,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/apps/restore":
                 back = apps.restore(data.get("id") or data.get("name"))
                 return self._send(200, {"ok": True, "restored": [a["name"] for a in back]})
+            if path == "/api/spotify/event":  # from spotify_event.py (librespot's hook) on the Pi itself
+                if not self._local():
+                    return self._send(403, {"ok": False, "error": "only the Pi itself sends Spotify events"})
+                kind = core.spotify.handle(data)
+                events.hub.wake.set()
+                return self._send(200, {"ok": True, "event": kind})
             if path == "/api/home":
                 core.go_home()
                 return self._send(200, {"ok": True})

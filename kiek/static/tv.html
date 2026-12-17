@@ -51,7 +51,7 @@
     <div><div class="clock" id="clock">--:--</div><div class="date" id="date"></div></div>
   </header>
 
-  <div id="np"><span>♪ Playing</span><span class="t" id="npTitle"></span><span id="npState" style="color:var(--dim)"></span></div>
+  <div id="np"><span id="npLabel">♪ Playing</span><span class="t" id="npTitle"></span><span id="npState" style="color:var(--dim)"></span></div>
 
   <section>
     <h2>Apps</h2>
@@ -181,7 +181,10 @@ function show(s) {
     }
     const playing = s.player_ready && !s.idle;   // audio plays "behind" the home screen
     $('np').classList.toggle('show', !!playing);
-    if (playing) { $('npTitle').textContent = s.title || ''; $('npState').textContent = s.paused ? 'Paused' : ''; }
+    if (playing) {
+      $('npLabel').textContent = s.source === 'spotify' ? '♪ Spotify' : '♪ Playing';
+      $('npTitle').textContent = s.title || ''; $('npState').textContent = s.paused ? 'Paused' : '';
+    }
   } catch (e) {}
 }
 

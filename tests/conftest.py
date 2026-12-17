@@ -263,6 +263,8 @@ def _clean_state(request):
     core.tv.current = core.HOME_URL
     with core.history.lock:
         core.history.items = []
+    with core.spotify.lock:
+        core.spotify._clear()
     if "fake_mpv" in request.fixturenames or "client" in request.fixturenames:
         request.getfixturevalue("fake_mpv").reset()
     yield

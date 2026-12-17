@@ -1070,7 +1070,8 @@ function render(s) {
   $('volLabel').textContent = s.player_ready ? 'Volume ' + Math.round(s.volume || 0) : 'Volume';
 
   if (playing) {
-    $('npState').textContent = s.buffering ? 'Loading…' : s.paused ? 'Paused' : 'Now playing';
+    $('npState').textContent = s.buffering ? 'Loading…' : s.paused ? 'Paused'
+      : s.source === 'spotify' ? 'On Spotify' + (s.spotify && s.spotify.client ? ' · ' + s.spotify.client : '') : 'Now playing';
     $('npTitle').textContent = s.title || '…';
     const img = $('artImg');
     if (s.thumb) { if (img.getAttribute('src') !== s.thumb) img.src = s.thumb; img.classList.remove('hide'); } else img.classList.add('hide');

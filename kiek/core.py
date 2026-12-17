@@ -21,12 +21,13 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from cec import cec
+from spotify import SpotifyConnect
 from tvinput import TvInput
 
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -464,14 +465,15 @@ def display_name(path):
 
 
 def status():
-    s = {"ok": True, "tv_ui": tv.enabled, "screen": screen(), "address": f"http://{lan_ip()}:{PORT}"}
+    s = {"ok": True, "tv_ui": tv.enabled, "screen": screen(), "address": f"http://{lan_ip()}:{PORT}",
+         "spotify_connect": spotify.available}
     if sleep_timer.at:
         s["sleep_at"] = int(sleep_timer.at)
     if s["screen"] == "web":
         s["web_url"] = tv.current_url()
     if not mpv.ready():
         s.update(player_ready=False, idle=True, playlist=[])
-        return s
+        return _with_spotify(s)
     playlist = mpv.get("playlist", []) or []
     s.update(
         player_ready=True,
@@ -489,6 +491,25 @@ def status():
                    "current": bool(it.get("current"))} for i, it in enumerate(playlist)],
     )
     s["tracks"] = tracks() if not s["idle"] else {"audio": [], "sub": []}
+    return _with_spotify(s)
+
+
+def _with_spotify(s):
+    """While Spotify plays here (and mpv doesn't), report it as what plays, so the remote,
+    the TV, Home Assistant and Claude show it without knowing about Spotify."""
+    sp = spotify.now_playing()
+    if not sp:
+        return s
+    s["spotify"] = sp
+    if s.get("player_ready") and not s.get("idle"):
+        return s  # mpv plays (Spotify is paused behind it)
+    s.update(player_ready=True, idle=False, source="spotify",
+             title=" – ".join(x for x in (sp["name"], sp["artist"]) if x) or "Spotify",
+             artist=sp["artist"], album=sp["album"], thumb=sp["cover"] or None,
+             paused=sp["paused"], position=sp["position"], duration=sp["duration"],
+             has_video=False, buffering=False, playlist=[], tracks={"audio": [], "sub": []})
+    s.setdefault("volume", 0)
+    s.setdefault("muted", False)
     return s
 
 
@@ -537,6 +558,7 @@ def fmt_time(sec):
 def _load(target, mode, start=0):
     """mode: 'now' replaces what plays, 'queue' appends, 'next' plays after current.
     start: resume position in seconds (only used with 'now')."""
+    spotify.release()
     cec.on_play()  # TV on + switch to the Pi (in the background)
     if mode == "queue":
         mpv.command("loadfile", target, "append-play")
@@ -566,6 +588,7 @@ def _leave_web():
 def open_site(url):
     if not tv.enabled:
         raise RuntimeError("The TV browser isn't installed on the Pi (see README)")
+    spotify.release()
     cec.on_play()
     try:
         mpv.command("stop")
@@ -687,6 +710,7 @@ def open_app(name):
 
 
 def go_home():
+    spotify.stop()
     save_position()
     try:
         mpv.command("stop")
@@ -694,6 +718,29 @@ def go_home():
         pass
     if tv.enabled and not (tv.current_url() or HOME_URL).startswith(HOME_URL):
         tv.navigate(HOME_URL)
+
+
+# ---------------------------------------------------------------- Spotify Connect
+def _spotify_claim():
+    """Spotify is about to make sound: stop mpv and leave Netflix & co. so the sound output is free.
+    librespot waits for this (see spotify.py), so it returns once the output is let go."""
+    cec.on_play()
+    try:
+        if mpv.get("idle-active", True) is False:
+            save_position()
+            mpv.command("stop")
+    except Exception:
+        pass
+    if tv.enabled and screen() == "web":
+        _leave_web()
+
+
+def spotify_only():
+    """Spotify plays here and mpv doesn't."""
+    return bool(spotify.now_playing()) and mpv.get("idle-active", True) is not False
+
+
+spotify = SpotifyConnect(DATA_DIR, spawn=SPAWN, on_play=_spotify_claim)
 
 
 def go_back():
@@ -707,6 +754,11 @@ def go_back():
 
 
 def control(action, value=None):
+    # Kiek can't pause Spotify from here (librespot has no remote control), so pause and stop
+    # hand it back to the phone. Everything else goes to mpv, which is idle anyway.
+    if action in ("toggle", "pause", "stop") and spotify_only():
+        spotify.stop()
+        return
     c = mpv.command
     if action == "toggle":
         c("cycle", "pause")
@@ -910,5 +962,6 @@ def start():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     tv.start()
     mpv.start()
+    spotify.start()
     cec.start()
     threading.Thread(target=_watcher, daemon=True).start()
