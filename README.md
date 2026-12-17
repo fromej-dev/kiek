@@ -50,6 +50,7 @@ Variations:
 - TV on the other HDMI port: `sudo HDMI_PORT=1 ./install.sh`
 - Player only, without home screen or Netflix: `sudo SKIP_TV_BROWSER=1 ./install.sh`
 - No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
+- TV cuts off the edges: `sudo KIEK_OVERSCAN=40 ./install.sh` (see Troubleshooting)
 - Another name in Spotify's device list: `sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh`. No Spotify Connect: `sudo KIEK_SPOTIFY=0 ./install.sh`
 
 After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
@@ -297,6 +298,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_SPOTIFY` | 1 | 0 = no Spotify Connect speaker |
 | `KIEK_SPOTIFY_NAME` | Kiek | The TV's name in the Spotify app |
 | `KIEK_SPOTIFY_DEVICE` | the TV's HDMI port | ALSA sound output for Spotify |
+| `KIEK_OVERSCAN` | (empty) | Black border in pixels when the TV cuts off the edges. Change it with `sudo kiek-overscan`, then reboot |
 
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
@@ -312,6 +314,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 
 - **Logs:** `journalctl -u kiek -f` (updates: `journalctl -u kiek-update`)
 - **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
+- **The picture doesn't fit the TV (edges cut off):** first look in the TV's picture settings for the picture size or aspect ratio and pick **Just Scan**, **Screen Fit**, **Full Pixel**, **Original** or **1:1** (the name depends on the brand). That gives the sharpest picture. If the TV has no such option, shrink the picture on the Pi: run `sudo kiek-overscan 40` and `sudo reboot`. Raise the number if the edges are still cut off, lower it if you see a black border. Use four numbers (`sudo kiek-overscan 60 60 30 30`, for left, right, top, bottom) when only some sides are cut off. `sudo kiek-overscan off` turns it off. The setting applies to everything on the screen: the home screen, Netflix and videos.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
@@ -324,6 +327,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 ```
 install.sh              installer (safe to re-run)
 update.sh               over-the-air updater (runs as root, with rollback)
+overscan.sh             black border for TVs that cut off the edges → /usr/local/sbin/kiek-overscan
 kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
