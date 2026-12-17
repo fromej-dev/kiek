@@ -9,6 +9,7 @@
 #   sudo KIEK_CEC=0 ./install.sh                      don't touch the TV over HDMI-CEC
 #   sudo KIEK_SPOTIFY=0 ./install.sh                  no Spotify Connect speaker
 #   sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh name in the Spotify app's device list
+#   sudo KIEK_OVERSCAN=40 ./install.sh                TV cuts off the edges: 40 px border (see overscan.sh)
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -19,6 +20,7 @@ E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
 E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
 E_SPOTIFY="${KIEK_SPOTIFY:-}"; E_SPOTNAME="${KIEK_SPOTIFY_NAME:-}"
+E_OVERSCAN="${KIEK_OVERSCAN:-}"
 HAD_SETTINGS=0; [[ -f /etc/default/kiek ]] && HAD_SETTINGS=1 && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
@@ -34,6 +36,7 @@ CEC_WAKE="${E_CECWAKE:-${KIEK_CEC_WAKE_ON_CAST:-1}}"
 SPOTIFY="${E_SPOTIFY:-${KIEK_SPOTIFY:-1}}"
 SPOTIFY_NAME="${E_SPOTNAME:-${KIEK_SPOTIFY_NAME:-Kiek}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
+OVERSCAN="${E_OVERSCAN:-${KIEK_OVERSCAN:-}}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
 REPO_DIR=/opt/kiek-src
@@ -159,6 +162,7 @@ if [[ $FROM_UPDATE -eq 0 ]]; then
   fi
 fi
 [[ $FROM_UPDATE -eq 0 ]] && install -m 755 "$APP_SRC/update.sh" /usr/local/sbin/kiek-update
+install -m 755 "$APP_SRC/overscan.sh" /usr/local/sbin/kiek-overscan
 
 echo "==> Giving $RUN_USER access to screen, video decoder, audio and input"
 usermod -aG video,render,audio,input "$RUN_USER"
@@ -188,6 +192,7 @@ KIEK_CEC=$CEC
 KIEK_CEC_WAKE_ON_CAST=$CEC_WAKE
 KIEK_SPOTIFY=$SPOTIFY
 KIEK_SPOTIFY_NAME="$SPOTIFY_NAME"
+KIEK_OVERSCAN=$OVERSCAN
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek
@@ -269,6 +274,13 @@ fi
 # Hide the console text and blinking cursor behind the TV screen
 if [[ -f /boot/firmware/cmdline.txt ]] && ! grep -q "vt.global_cursor_default=0" /boot/firmware/cmdline.txt; then
   sed -i 's/$/ consoleblank=0 vt.global_cursor_default=0 quiet loglevel=3/' /boot/firmware/cmdline.txt
+fi
+# TV cuts off the edges: black border via the kernel's display margins (only when set,
+# so hand-made video= settings in cmdline.txt are left alone otherwise)
+if [[ -n "$OVERSCAN" && $FROM_UPDATE -eq 0 ]]; then
+  echo "==> Overscan: $OVERSCAN pixels"
+  # shellcheck disable=SC2086
+  /usr/local/sbin/kiek-overscan --quiet ${OVERSCAN//,/ } || echo "!! Overscan could not be set"
 fi
 if [[ "$(systemctl get-default)" == "graphical.target" ]]; then
   echo "==> Desktop detected: switching to console boot so Kiek can use the screen"

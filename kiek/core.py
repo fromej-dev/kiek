@@ -27,7 +27,7 @@ from tvinput import TvInput
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.5"
+APP_VERSION = "1.6"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.

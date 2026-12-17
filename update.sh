@@ -43,6 +43,7 @@ deploy() {
   rsync -a --delete --exclude __pycache__ "$SRC/kiek/" "$APP/"
   git -C "$SRC" log -1 --format='%h · %s · %cs' >"$APP/VERSION"
   install -m 755 "$SRC/update.sh" /usr/local/sbin/kiek-update.new
+  install -m 755 "$SRC/overscan.sh" /usr/local/sbin/kiek-overscan 2>/dev/null || true
   systemctl restart kiek
 }
 
