@@ -150,7 +150,14 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         return [t["label"] for t in self._audio_tracks] or None
 
     @property
+    def _spotify(self) -> bool:
+        """Spotify Connect plays on the TV (picked from the Spotify app)."""
+        return self._playing and self._s.get("source") == "spotify"
+
+    @property
     def source(self) -> str | None:
+        if self._spotify:
+            return "Spotify"
         if self._s.get("screen") == "web":
             return self._app_for(self._s.get("web_url"))
         if not self._playing and self._s.get("screen") == "home":
@@ -163,15 +170,27 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     @property
     def media_content_type(self) -> MediaType | None:
+        if self._spotify:
+            return MediaType.MUSIC
         return MediaType.VIDEO if self._playing else None
 
     @property
     def media_title(self) -> str | None:
+        if self._spotify:
+            return (self._s.get("spotify") or {}).get("name") or self._s.get("title") or None
         if self._playing:
             return self._s.get("title") or None
         if self._s.get("screen") == "web":
             return self._app_for(self._s.get("web_url"))
         return None
+
+    @property
+    def media_artist(self) -> str | None:
+        return self._s.get("artist") or None if self._spotify else None
+
+    @property
+    def media_album_name(self) -> str | None:
+        return self._s.get("album") or None if self._spotify else None
 
     @property
     def media_image_url(self) -> str | None:

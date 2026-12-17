@@ -7,6 +7,8 @@
 #   sudo SKIP_TV_BROWSER=1 ./install.sh               no home screen / Netflix (player only)
 #   sudo KIEK_TOKEN=off ./install.sh                  no password: anyone on the Wi-Fi can use the TV
 #   sudo KIEK_CEC=0 ./install.sh                      don't touch the TV over HDMI-CEC
+#   sudo KIEK_SPOTIFY=0 ./install.sh                  no Spotify Connect speaker
+#   sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh name in the Spotify app's device list
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -16,6 +18,7 @@ FROM_UPDATE=0; [[ "${1:-}" == "--from-update" ]] && FROM_UPDATE=1
 E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
 E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
+E_SPOTIFY="${KIEK_SPOTIFY:-}"; E_SPOTNAME="${KIEK_SPOTIFY_NAME:-}"
 HAD_SETTINGS=0; [[ -f /etc/default/kiek ]] && HAD_SETTINGS=1 && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
@@ -28,6 +31,8 @@ NEW_TOKEN=0
 SKIP_TV="${E_SKIPTV:-${SKIP_TV_BROWSER:-0}}"
 CEC="${E_CEC:-${KIEK_CEC:-1}}"
 CEC_WAKE="${E_CECWAKE:-${KIEK_CEC_WAKE_ON_CAST:-1}}"
+SPOTIFY="${E_SPOTIFY:-${KIEK_SPOTIFY:-1}}"
+SPOTIFY_NAME="${E_SPOTNAME:-${KIEK_SPOTIFY_NAME:-Kiek}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
@@ -57,6 +62,25 @@ if [[ "$ARCH" == "aarch64" ]]; then
   fi
 else
   echo "!! $ARCH detected. Use 64-bit Raspberry Pi OS: YouTube and Chrome need it."
+fi
+
+if [[ "$SPOTIFY" == "1" ]] && ! command -v librespot >/dev/null; then
+  # librespot makes the TV a Spotify Connect speaker. Kiek runs it itself (see kiek/spotify.py),
+  # so the raspotify package is only used for its librespot build. Optional: failure is fine.
+  echo "==> Installing librespot (Spotify Connect) from the raspotify repository"
+  if curl -fsSL https://dtcooper.github.io/raspotify/key.asc -o /usr/share/keyrings/raspotify_key.asc; then
+    chmod 644 /usr/share/keyrings/raspotify_key.asc
+    echo "deb [signed-by=/usr/share/keyrings/raspotify_key.asc] https://dtcooper.github.io/raspotify raspotify main" \
+      >/etc/apt/sources.list.d/raspotify.list
+    { apt-get update && apt-get install -y raspotify; } || echo "!! librespot could not be installed; Spotify Connect stays off"
+  else
+    echo "!! The raspotify repository can't be reached; Spotify Connect stays off"
+  fi
+fi
+# raspotify's own service would show up as a second speaker and grab the sound output
+if systemctl list-unit-files raspotify.service >/dev/null 2>&1; then
+  systemctl disable --now raspotify.service 2>/dev/null || true
+  systemctl mask raspotify.service 2>/dev/null || true
 fi
 
 if [[ "$SKIP_TV" != "1" ]]; then
@@ -162,6 +186,8 @@ KIEK_REPO=$REPO
 KIEK_AUTO_UPDATE=$AUTO_UPDATE
 KIEK_CEC=$CEC
 KIEK_CEC_WAKE_ON_CAST=$CEC_WAKE
+KIEK_SPOTIFY=$SPOTIFY
+KIEK_SPOTIFY_NAME="$SPOTIFY_NAME"
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek

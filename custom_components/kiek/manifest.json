@@ -13,7 +13,7 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/fromej-dev/kiek/issues",
   "requirements": [],
-  "version": "1.3.1",
+  "version": "1.4.0",
   "zeroconf": [
     "_kiek._tcp.local."
   ]

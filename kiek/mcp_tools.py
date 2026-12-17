@@ -17,7 +17,9 @@ INSTRUCTIONS = (
     "Check get_status first when unsure what is on screen. To find something on Netflix, "
     "open https://www.netflix.com/search?q=<query>; the user picks and presses play with "
     "their phone, or use press_key/type_text. For YouTube, use youtube_search to see the results "
-    "and cast the one that fits best, or play_youtube_search to play the top result straight away."
+    "and cast the one that fits best, or play_youtube_search to play the top result straight away. "
+    "The TV is also a Spotify Connect speaker: music from Spotify is started from the Spotify app, "
+    "not from here. While Spotify plays, get_status shows it; pause or stop hands it back to the phone."
 )
 
 
@@ -143,6 +145,9 @@ def _summary(s):
         out["website"] = s["web_url"]
     if s.get("player_ready") and not s.get("idle"):
         out["now_playing"] = {k: s.get(k) for k in ("title", "paused", "position", "duration")}
+        if s.get("source") == "spotify":  # Spotify Connect: the phone picked the TV as its speaker
+            out["now_playing"].update(source="Spotify (controlled from the Spotify app)",
+                                      artist=s.get("artist"), album=s.get("album"))
         tr = s.get("tracks") or {}
         out["now_playing"]["subtitle_tracks"] = [
             {k: t[k] for k in ("id", "lang", "title", "selected")} for t in tr.get("sub", [])]

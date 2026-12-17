@@ -14,6 +14,7 @@ Turns a Raspberry Pi 4 into a small smart TV that you control from your Android 
 - **Home screen on the TV** with your apps (Netflix, YouTube, NPO Start …) and recently played items.
 - **Cast from your phone.** Share a YouTube or other video link, or a video, song or photo from your phone, and it plays on the TV.
 - **Netflix & co.** run full screen in Google Chrome on the TV. Your phone is the touchpad and keyboard.
+- **Spotify Connect.** The TV shows up as a speaker in the Spotify app on every phone and computer at home.
 - **Android app.** Finds the TV by itself, adds "Play on TV" and "Add to TV queue" to the Share menu, and turns your phone's volume buttons into TV volume buttons.
 - **Home Assistant:** the TV shows up by itself as a media player and a remote, for automations and dashboards.
 - **Claude can control it** through MCP: "put on some lo-fi", "pause", "open Netflix and search for Dark".
@@ -49,6 +50,7 @@ Variations:
 - TV on the other HDMI port: `sudo HDMI_PORT=1 ./install.sh`
 - Player only, without home screen or Netflix: `sudo SKIP_TV_BROWSER=1 ./install.sh`
 - No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
+- Another name in Spotify's device list: `sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh`. No Spotify Connect: `sudo KIEK_SPOTIFY=0 ./install.sh`
 
 After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
 
@@ -178,6 +180,16 @@ Netflix can't be "cast" like a YouTube video because of its copy protection (DRM
 
 Links from Prime Video, Disney+, Max, Videoland, NPO Start and Spotify also open in the TV browser. Disney+ doesn't support Linux, so it may refuse to play.
 
+## Spotify
+
+The TV is a **Spotify Connect** speaker, like a smart speaker. In the Spotify app, tap the speaker icon (**Connect to a device**) and pick **Kiek**. The music plays through the TV, and the TV's home screen, the remote, Home Assistant and Claude show the song, artist and cover.
+
+- **Needs Spotify Premium.** Spotify only lets Premium accounts play on Connect speakers. With a free account, open the **Spotify** app on the TV's home screen instead (the web player).
+- **Everyone at home can use it.** Any phone or computer on the same Wi-Fi sees the TV in its device list, without the Kiek password.
+- **Control it from the Spotify app:** skip, seek, shuffle and Spotify's own volume. Kiek can't pause Spotify, so **pause**, **stop** and **Home** on the remote (or in Home Assistant) stop it on the TV and hand it back to the phone. Pick the TV again to carry on.
+- **One thing at a time:** casting a video or opening Netflix stops Spotify, and starting Spotify stops what Kiek was playing.
+- It's [librespot](https://github.com/librespot-org/librespot), installed from the [raspotify](https://github.com/dtcooper/raspotify) package. Kiek runs it itself, so raspotify's own service stays off.
+
 ## Claude (MCP)
 
 The Pi serves an MCP endpoint at `http://<pi-address>:8080/mcp`. It works with Claude on a computer **on the same network as the Pi**.
@@ -282,6 +294,9 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_CEC_WAKE_ON_CAST` | 1 | 0 = don't switch the TV on and to the Pi when something starts |
 | `KIEK_CEC_KEYS` | 1 | 0 = ignore the TV's own remote |
 | `KIEK_CEC_DEVICE` | `/dev/cec<HDMI_PORT>` | The CEC device to use |
+| `KIEK_SPOTIFY` | 1 | 0 = no Spotify Connect speaker |
+| `KIEK_SPOTIFY_NAME` | Kiek | The TV's name in the Spotify app |
+| `KIEK_SPOTIFY_DEVICE` | the TV's HDMI port | ALSA sound output for Spotify |
 
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
@@ -300,6 +315,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
+- **The TV isn't in Spotify's device list:** check `journalctl -u kiek | grep -i spotify` and `command -v librespot`. Re-run `sudo ./install.sh` to install it. The phone has to be on the same Wi-Fi.
 - **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
@@ -315,6 +331,8 @@ kiek/              the Pi app → /opt/kiek
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
   cec.py                HDMI-CEC: TV on/off, switch input, the TV's own remote
+  spotify.py            Spotify Connect: runs librespot, tracks what it plays
+  spotify_event.py      librespot's event hook: passes each event to Kiek
   static/               remote page, TV home screen, apps.json
 mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
 custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json; brand/ holds its icon and logo)
@@ -327,7 +345,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 
 | Call | What it does |
 |---|---|
-| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`) |
+| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`). While Spotify plays: `source: "spotify"`, `artist`, `album`, and `spotify` (`name`, `artist`, `album`, `cover`, `duration`, `position`, `paused`, `client`, `volume`); `spotify_connect` says whether librespot is installed |
 | `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, an `apps` event (`items` as in `/apps.json`, `hidden` built-in apps) on connect and when the home screen apps change, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
 | `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}`; a video in Recent resumes where it was stopped unless `"resume": false` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |
@@ -352,6 +370,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status (`latest` = newest version found); start an update, or `{"check_only": true}` to only look for one |
 | `POST /api/sleep` | `{"minutes"}`: stop playing and go home after that long (`0` cancels); `/api/status` then has `sleep_at` |
+| `POST /api/spotify/event` | librespot's events, from the Pi itself only (see `spotify_event.py`) |
 | `POST /mcp` | MCP (Streamable HTTP) |
 
 ## License
