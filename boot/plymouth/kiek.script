@@ -1,0 +1,24 @@
+# Kiek boot screen: the logo fades in on the home screen's background colour (#0b0e12).
+# Same size and place as kiek/static/splash.png (28% of the screen width, centred), so the
+# hand-over to the TV screen doesn't jump.
+
+Window.SetBackgroundTopColor(0.043, 0.055, 0.071);
+Window.SetBackgroundBottomColor(0.043, 0.055, 0.071);
+
+logo = Image("logo.png");
+width = Window.GetWidth() * 0.28;
+scaled = logo.Scale(width, logo.GetHeight() * width / logo.GetWidth());
+sprite = Sprite(scaled);
+sprite.SetX(Math.Int(Window.GetX() + (Window.GetWidth() - scaled.GetWidth()) / 2));
+sprite.SetY(Math.Int(Window.GetY() + (Window.GetHeight() - scaled.GetHeight()) / 2));
+sprite.SetOpacity(0);
+
+frame = 0;
+fun refresh() {
+  if (frame < 30) {
+    frame++;
+    sprite.SetOpacity(frame / 30);
+  }
+}
+Plymouth.SetRefreshFunction(refresh);
+

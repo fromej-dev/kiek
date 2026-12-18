@@ -71,6 +71,14 @@ def _fake_devtools(answer):
             n = len(body)
             hdr = bytes([0x81]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n))
             conn.sendall(hdr + body)
+        # Wait until the client hangs up: closing now could reset the connection before its
+        # pong (the answer to the ping) arrives, and the client would see that as an error.
+        conn.settimeout(5)
+        try:
+            while conn.recv(1024):
+                pass
+        except OSError:
+            pass
         conn.close()
         srv.close()
 

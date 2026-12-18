@@ -32,6 +32,7 @@ STATIC_FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
+    "/splash.png": ("splash.png", "image/png"),
 }
 
 
@@ -189,6 +190,11 @@ class Handler(BaseHTTPRequestHandler):
                 kind = core.spotify.handle(data)
                 events.hub.wake.set()
                 return self._send(200, {"ok": True, "event": kind})
+            if path == "/api/tv/shown":  # from tv.html on the Pi itself: the boot logo can go
+                if not self._local():
+                    return self._send(403, {"ok": False, "error": "only the TV itself sends this"})
+                core.tv.shown()
+                return self._send(200, {"ok": True})
             if path == "/api/home":
                 core.go_home()
                 return self._send(200, {"ok": True})

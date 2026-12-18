@@ -501,3 +501,24 @@ def test_tv_off_first_key_only_wakes(client, fake_input):
     client.post("/api/key", {"key": "right"})
     assert fake_input.events == [("key", "right")]
     assert client.post("/api/tv_power", {"action": "dim"})[0] == 400
+
+
+# ---------------------------------------------------------------- boot
+def test_tv_shown_closes_the_boot_splash(client):
+    core.tv.page_shown.clear()
+    code, body, _ = client.post("/api/tv/shown", {})
+    assert code == 200 and body == {"ok": True}
+    assert core.tv.page_shown.is_set()
+
+
+def test_tv_shown_only_from_the_pi(client, remote):
+    core.tv.page_shown.clear()
+    hdrs = {"Authorization": f"Bearer {TOKEN}"}
+    code, body, _ = client.post("/api/tv/shown", {}, headers=hdrs)
+    assert code == 403 and body["ok"] is False
+    assert not core.tv.page_shown.is_set()
+
+
+def test_splash_image_is_served(client):
+    code, _, hdrs = client.get("/splash.png")
+    assert code == 200 and hdrs["Content-Type"] == "image/png"
