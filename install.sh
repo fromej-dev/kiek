@@ -10,6 +10,7 @@
 #   sudo KIEK_SPOTIFY=0 ./install.sh                  no Spotify Connect speaker
 #   sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh name in the Spotify app's device list
 #   sudo KIEK_OVERSCAN=40 ./install.sh                TV cuts off the edges: 40 px border (see overscan.sh)
+#   sudo KIEK_AUDIO=0 ./install.sh                    no PipeWire/Bluetooth: sound only on the TV's HDMI port
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -20,7 +21,7 @@ E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
 E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
 E_SPOTIFY="${KIEK_SPOTIFY:-}"; E_SPOTNAME="${KIEK_SPOTIFY_NAME:-}"
-E_OVERSCAN="${KIEK_OVERSCAN:-}"
+E_OVERSCAN="${KIEK_OVERSCAN:-}"; E_AUDIO="${KIEK_AUDIO:-}"
 HAD_SETTINGS=0; [[ -f /etc/default/kiek ]] && HAD_SETTINGS=1 && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
@@ -37,6 +38,7 @@ SPOTIFY="${E_SPOTIFY:-${KIEK_SPOTIFY:-1}}"
 SPOTIFY_NAME="${E_SPOTNAME:-${KIEK_SPOTIFY_NAME:-Kiek}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 OVERSCAN="${E_OVERSCAN:-${KIEK_OVERSCAN:-}}"
+AUDIO="${E_AUDIO:-${KIEK_AUDIO:-1}}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
 REPO_DIR=/opt/kiek-src
@@ -135,6 +137,35 @@ else
   echo "!! /etc/asound.conf already exists; left it alone. Browser sound may not go to the TV."
 fi
 
+# Sound server + Bluetooth speaker. With PipeWire, Kiek sends all sound (player, browser,
+# Spotify) to a paired Bluetooth speaker whenever it is on, and to the TV otherwise (kiek/audio.py).
+# Optional: if it can't be installed, sound keeps going straight to the TV.
+RUN_UID="$(id -u "$RUN_USER")"
+if [[ "$AUDIO" == "1" ]]; then
+  echo "==> Sound server (PipeWire) and Bluetooth speakers"
+  if apt-get install -y pipewire pipewire-pulse pipewire-alsa wireplumber libspa-0.2-bluetooth \
+       pulseaudio-utils bluez dbus-user-session; then
+    usermod -aG bluetooth "$RUN_USER" || true
+    rfkill unblock bluetooth 2>/dev/null || true
+    systemctl enable --now bluetooth.service 2>/dev/null || true
+    # WirePlumber only uses Bluetooth for a user who is logged in at the screen. Kiek runs
+    # without a login, so switch that check off (0.4 reads the .lua file, 0.5 the .conf file).
+    mkdir -p /etc/wireplumber/bluetooth.lua.d /etc/wireplumber/wireplumber.conf.d
+    echo 'bluez_monitor.properties["with-logind"] = false  -- Kiek: no desktop login' \
+      >/etc/wireplumber/bluetooth.lua.d/80-kiek.lua
+    printf '# Kiek: no desktop login\nwireplumber.profiles = {\n  main = {\n    monitor.bluez.seat-monitoring = disabled\n  }\n}\n' \
+      >/etc/wireplumber/wireplumber.conf.d/80-kiek.conf
+    # PipeWire runs as Kiek's user, started at boot without a login
+    systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null || true
+    loginctl enable-linger "$RUN_USER" || true
+    systemctl --user -M "$RUN_USER@" daemon-reload 2>/dev/null || true
+    systemctl --user -M "$RUN_USER@" start pipewire.socket pipewire-pulse.socket 2>/dev/null || true
+    systemctl --user -M "$RUN_USER@" restart wireplumber.service 2>/dev/null || true
+  else
+    echo "!! PipeWire/Bluetooth could not be installed; sound stays on the TV only"
+  fi
+fi
+
 # ---------------------------------------------------------------- code + updates
 APP_SRC="$SRC"
 if [[ -z "$REPO" && -d "$SRC/.git" ]]; then
@@ -194,6 +225,7 @@ KIEK_CEC_WAKE_ON_CAST=$CEC_WAKE
 KIEK_SPOTIFY=$SPOTIFY
 KIEK_SPOTIFY_NAME="$SPOTIFY_NAME"
 KIEK_OVERSCAN=$OVERSCAN
+KIEK_AUDIO=$AUDIO
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek
@@ -202,12 +234,14 @@ echo "==> Creating the services"
 cat >/etc/systemd/system/kiek.service <<EOF
 [Unit]
 Description=Kiek
-After=network-online.target sound.target seatd.service
+After=network-online.target sound.target seatd.service bluetooth.service user@$RUN_UID.service
 Wants=network-online.target
 
 [Service]
 User=$RUN_USER
 Environment=HOME=$RUN_HOME
+# PipeWire (sound server, Bluetooth speaker) runs in this user's runtime directory
+Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID PIPEWIRE_RUNTIME_DIR=/run/user/$RUN_UID
 EnvironmentFile=/etc/default/kiek
 # Keep yt-dlp current on every start (YouTube changes often). Failure is ignored.
 ExecStartPre=+-/usr/local/bin/yt-dlp -U

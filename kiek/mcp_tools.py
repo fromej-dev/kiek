@@ -131,6 +131,11 @@ TOOLS = [
                     "the screen; if the TV has HDMI-CEC it also goes to standby. 'on' (or casting anything) "
                     "switches it back on and, with CEC, switches the TV's input to the Pi.",
      "inputSchema": _obj({"action": {"type": "string", "enum": ["on", "off", "status"]}}, ["action"])},
+    {"name": "sound_output",
+     "description": "Where the TV's sound goes. 'status' says whether it plays on the TV or the paired Bluetooth "
+                    "speaker. 'speaker' (= auto) uses the Bluetooth speaker whenever it is on and the TV otherwise; "
+                    "'tv' always uses the TV. Pairing a new speaker is done from the remote's Settings.",
+     "inputSchema": _obj({"output": {"type": "string", "enum": ["status", "speaker", "tv"]}}, ["output"])},
     {"name": "type_text",
      "description": "Type text into the focused field in the TV browser (e.g. a search box). enter=true presses Enter after.",
      "inputSchema": _obj({"text": {"type": "string"}, "enter": {"type": "boolean", "default": False}}, ["text"])},
@@ -189,6 +194,20 @@ def call_tool(name, a):
     if name == "seek":
         core.control("seek" if a.get("relative", True) else "seekto", a["seconds"])
         return "Done"
+    if name == "sound_output":
+        out = a.get("output", "status")
+        st = core.audio.status() if out == "status" else core.audio.set_mode("tv" if out == "tv" else "auto")
+        if not st["available"]:
+            return f"Only the TV can play sound now: {st['reason']}"
+        sp = st["speaker"]
+        where = f"the Bluetooth speaker ({sp['name']})" if st["output"] == "speaker" else "the TV"
+        mode = ("Mode: the speaker whenever it's on, otherwise the TV." if st["mode"] == "auto"
+                else "Mode: always the TV.")
+        if not sp:
+            mode += " No Bluetooth speaker is paired yet (pair one under Settings on the remote)."
+        elif st["mode"] == "auto" and not sp["connected"]:
+            mode += f" {sp['name']} is off or out of range; it is used as soon as it's switched on."
+        return f"Sound plays on {where}. {mode}"
     if name == "set_volume":
         if a.get("level") is not None:
             core.control("volume", a["level"])

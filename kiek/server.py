@@ -128,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._youtube_results((q.get("query") or q.get("q") or [""])[0], (q.get("limit") or [10])[0])
         if path == "/api/tv_power":
             return self._tv_power("status")
+        if path == "/api/audio":
+            return self._send(200, dict(core.audio.status(), ok=True))
         self._send(404, {"ok": False, "error": "not found"})
 
     # ------------------------------------------------------------ POST
@@ -206,6 +208,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": True, "message": "Checking for a new version (nothing is installed)."})
                 core.request_update()
                 return self._send(200, {"ok": True, "message": "Checking for updates. If there is one, Kiek restarts in about a minute."})
+            if path == "/api/audio":
+                return self._audio(data)
             if path == "/api/sleep":
                 at = core.sleep_timer.set(data.get("minutes", 0))
                 return self._send(200, {"ok": True, "sleep_at": int(at) if at else None})
@@ -230,6 +234,22 @@ class Handler(BaseHTTPRequestHandler):
         except RuntimeError as e:
             return self._send(502, {"ok": False, "error": str(e)})
         return self._send(200, {"ok": True, "query": query, "results": results})
+
+    def _audio(self, data):
+        """Sound output: scan for and pair a Bluetooth speaker, forget it, or choose
+        mode auto (the speaker whenever it's on) or tv."""
+        a, action = core.audio, str(data.get("action", "status"))
+        if action == "status":
+            return self._send(200, dict(a.status(), ok=True))
+        if action == "scan":
+            return self._send(200, dict(a.status(), ok=True, devices=a.scan()))
+        if action == "pair":
+            return self._send(200, dict(a.pair(data.get("mac"), data.get("name")), ok=True))
+        if action == "forget":
+            return self._send(200, dict(a.forget(), ok=True))
+        if action == "mode":
+            return self._send(200, dict(a.set_mode(str(data.get("mode", ""))), ok=True))
+        return self._send(400, {"ok": False, "error": "action must be status, scan, pair, forget or mode"})
 
     def _tv_power(self, action):
         """Off stops playback and blacks out the screen; with HDMI-CEC the TV goes to standby too
