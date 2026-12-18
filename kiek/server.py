@@ -232,17 +232,17 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, {"ok": True, "query": query, "results": results})
 
     def _tv_power(self, action):
-        """HDMI-CEC: on/off run in the background (they can take seconds); status asks the TV."""
+        """Off stops playback and blacks out the screen; with HDMI-CEC the TV goes to standby too
+        (in the background: CEC can take seconds). Status asks the TV when CEC works."""
         c = core.cec
         if action not in ("on", "off", "status"):
             return self._send(400, {"ok": False, "error": "action must be on, off or status"})
-        if not c.state()["cec"]:
-            return self._send(409, {"ok": False, "cec": False,
-                                    "error": "HDMI-CEC isn't available on the Pi (see README)"})
+        cec = c.state()["cec"]
         if action == "status":
-            return self._send(200, {"ok": True, "cec": True, "power": c.query_power() or "unknown"})
-        c.request(action)
-        return self._send(200, {"ok": True, "cec": True, "power": "on" if action == "on" else "standby"})
+            if cec and not core.power.off:
+                c.query_power()
+            return self._send(200, {"ok": True, "cec": cec, "power": core.power.state()})
+        return self._send(200, {"ok": True, "cec": cec, "power": core.power.set(action)})
 
     def do_DELETE(self):
         path = urlparse(self.path).path
