@@ -32,7 +32,8 @@ MODE = {"type": "string", "enum": ["now", "next", "queue"],
 
 TOOLS = [
     {"name": "get_status",
-     "description": "What the TV shows now (home screen, player or a website), what is playing, position, volume and the queue.",
+     "description": "What the TV shows now (home screen, player or a website), what is playing, position, volume and the queue. "
+                    "On a website (Netflix, YouTube, Spotify ...) web_media says what plays there.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "cast",
      "description": "Play a link on the TV: YouTube, Vimeo, Twitch, direct video/audio/stream URLs and most video sites "

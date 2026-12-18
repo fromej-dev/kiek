@@ -44,6 +44,22 @@ def stamped(status):
     return dict(status, ts=round(time.time(), 3))
 
 
+def _without_positions(s):
+    out = {k: v for k, v in s.items() if k != "position"}
+    if out.get("web_media"):
+        out["web_media"] = {k: v for k, v in out["web_media"].items() if k != "position"}
+    return out
+
+
+def _drifted(old, new, duration, moving, elapsed):
+    """The position jumped (a seek) or drifted from the one clients count forward."""
+    old, new = old or 0, new or 0
+    expected = old + elapsed if moving else old
+    if duration:
+        expected = min(expected, duration)
+    return abs(new - expected) > (DRIFT if moving else 0.5)
+
+
 class Subscriber:
     """One listening client. Keeps only the newest message per event type, so a
     slow client never builds up a backlog."""
@@ -156,14 +172,14 @@ class Hub:
     def _changed(prev, prev_t, s, now):
         if prev is None:
             return True
-        if {k: v for k, v in prev.items() if k != "position"} != {k: v for k, v in s.items() if k != "position"}:
+        if _without_positions(prev) != _without_positions(s):
             return True
-        old, new = prev.get("position") or 0, s.get("position") or 0
         moving = prev.get("player_ready") and not (prev.get("idle") or prev.get("paused") or prev.get("buffering"))
-        expected = old + (now - prev_t) if moving else old
-        if prev.get("duration"):
-            expected = min(expected, prev["duration"])
-        return abs(new - expected) > (DRIFT if moving else 0.5)
+        if _drifted(prev.get("position"), s.get("position"), prev.get("duration"), moving, now - prev_t):
+            return True
+        pw, sw = prev.get("web_media") or {}, s.get("web_media") or {}  # a website's video (webmedia.py)
+        return bool(pw) and _drifted(pw.get("position"), sw.get("position"), pw.get("duration"),
+                                     not pw.get("paused"), now - prev_t)
 
     # ------------------------------------------------------------ mpv observer
     def _observe(self, gen):

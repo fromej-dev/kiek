@@ -110,6 +110,11 @@
   .web-head .site { width:44px; height:44px; border-radius:14px; background:var(--grad); display:grid; place-items:center; color:#061220; font-weight:800; font-size:18px; flex:none; }
   .web-head .grow { flex:1; min-width:0; }
   .web-head .np-title { font-size:17px; -webkit-line-clamp:1; }
+  .web-head .site img { width:100%; height:100%; object-fit:cover; border-radius:inherit; }
+  .web-head .site.art-on { width:56px; height:56px; background:#1d2733; overflow:hidden; }
+  .web-sub { font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  .web-bar { height:4px; border-radius:2px; background:rgba(255,255,255,.12); margin:-4px 0 14px; overflow:hidden; }
+  .web-bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .5s linear; }
   #pad { position:relative; height:min(46vh, 380px); border-radius:var(--r); touch-action:none; user-select:none; -webkit-user-select:none;
     background:radial-gradient(rgba(255,255,255,.06) 1px, transparent 1.4px) 0 0/18px 18px, var(--card); border:1px solid var(--line); overflow:hidden; }
   #pad .pad-hint { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--faint); font-size:13px; text-align:center; pointer-events:none; transition:opacity .4s; }
@@ -359,9 +364,11 @@
     <div class="hide" id="web">
       <div class="web-head">
         <div class="site" id="siteIcon">N</div>
-        <div class="grow"><div class="eyebrow">On your TV</div><div class="np-title" id="webHost">Website</div></div>
+        <div class="grow"><div class="eyebrow" id="webState">On your TV</div><div class="np-title" id="webHost">Website</div><div class="web-sub hide" id="webSub"></div></div>
+        <button class="icon-btn hide" id="webPP" onclick="ctl('toggle')" aria-label="Play or pause"><svg class="i"><use href="#i-pause"/></svg></button>
         <button class="icon-btn" onclick="tvKey('home')" aria-label="Home"><svg class="i"><use href="#i-home"/></svg></button>
       </div>
+      <div class="web-bar hide" id="webBar"><i></i></div>
       <div id="pad"><div class="pad-hint"><svg class="i"><use href="#i-touch"/></svg>Drag to move · tap to click<br>Two fingers to scroll</div><div class="touch" id="touchDot"></div></div>
       <div class="keys">
         <button class="key" onclick="key('space')" aria-label="Play or pause"><svg class="i"><use href="#i-play"/></svg></button>
@@ -757,6 +764,7 @@ async function dragEnd(e) {
   if (pendingApps) { const p = pendingApps; pendingApps = null; loadApps(p.items, p.hidden); }
 }
 let appsKey = '';
+let APPS = [];  // the home screen apps, to name the site on the TV
 async function loadApps(list, hidden) {
   try {
     if (!list) {
@@ -765,7 +773,7 @@ async function loadApps(list, hidden) {
     }
     if (drag && drag.on) { pendingApps = { items: list, hidden }; return; }  // don't pull the tiles from under your finger
     if (hidden) { hiddenList = hidden; renderHidden(); }
-    const apps = list;
+    const apps = list; APPS = list;
     const key = JSON.stringify(apps);
     if (key === appsKey) return;       // unchanged: keep the tiles (and edit mode) as they are
     appsKey = key;
@@ -1043,6 +1051,38 @@ $('vol').addEventListener('input', () => { volDrag = true; setRange($('vol')); }
 $('vol').addEventListener('change', async () => { await post('/api/control', { action: 'volume', value: $('vol').value }); volDrag = false; });
 
 // ------------------------------------------------------------------ render
+// Netflix, YouTube, Spotify … in the TV browser: what plays there (s.web_media), or just the site.
+function appName(url) {
+  const h = hostOf(url);
+  const a = (APPS || []).find(a => { const ah = hostOf(a.url); return h && ah && (h === ah || h.endsWith('.' + ah) || ah.endsWith('.' + h)); });
+  return a ? a.name : h;
+}
+function renderWeb(s) {
+  const m = s.web_media, site = appName(s.web_url) || 'Website', icon_ = $('siteIcon');
+  $('webHost').textContent = m && m.title ? m.title : site;
+  $('webState').textContent = m ? site + (m.paused ? ' · Paused' : ' · Playing') : 'On your TV';
+  const sub = m ? [m.artist, m.album].filter(Boolean).join(' · ') : '';
+  $('webSub').textContent = sub; $('webSub').classList.toggle('hide', !sub);
+  if (m && m.artwork) {
+    let img = icon_.querySelector('img');
+    if (!img) { icon_.textContent = ''; img = document.createElement('img'); img.alt = ''; icon_.append(img); }
+    if (img.getAttribute('src') !== m.artwork) img.src = m.artwork;
+    icon_.classList.add('art-on');
+  } else {
+    icon_.classList.remove('art-on'); icon_.textContent = (site || 'W')[0].toUpperCase();
+  }
+  $('webPP').classList.toggle('hide', !m);
+  if (m) $('webPP').innerHTML = icon(m.paused ? 'play' : 'pause');
+  $('webBar').classList.toggle('hide', !(m && m.duration));
+  webProgress();
+}
+function webProgress() {
+  const m = S.web_media;
+  if (!m || !m.duration || S.screen !== 'web') return;
+  const p = Math.min(m.duration, (m.position || 0) + (m.paused ? 0 : (performance.now() - S._at) / 1000));
+  $('webBar').firstChild.style.width = (100 * p / m.duration).toFixed(2) + '%';
+}
+
 function render(s) {
   S = s; s._at = performance.now();   // when we got it, to count the position forward
   showSleep(s.sleep_at);
@@ -1056,10 +1096,7 @@ function render(s) {
   $('web').classList.toggle('hide', !web);
   $('np').classList.toggle('hide', !playing || web);
   $('remote').classList.toggle('hide', web || (!s.tv_ui && playing));
-  if (web) {
-    const h = hostOf(s.web_url); $('webHost').textContent = h || 'Website';
-    $('siteIcon').textContent = (h || 'W')[0].toUpperCase();
-  }
+  if (web) renderWeb(s);
   // something new started playing: bring the remote tab forward
   if (playing && lastIdle && lastScreen !== null && !document.querySelector('.sheet.show')) {
     if (!$('tab-remote').classList.contains('active')) showTab('remote');
@@ -1158,6 +1195,7 @@ setInterval(() => {
   if (s.duration) p = Math.min(p, s.duration);
   $('seek').value = Math.floor(p); $('pos').textContent = fmt(p); setRange($('seek'));
 }, 500);
+setInterval(() => { if (S._at) webProgress(); }, 1000);
 setInterval(() => { if (!document.hidden && !live) refresh(); }, 1000);
 setInterval(() => { if (!document.hidden && !live && $('tab-library').classList.contains('active')) loadRecent(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) dropLive(); else { refresh(); loadApps(); connectLive(); } });
