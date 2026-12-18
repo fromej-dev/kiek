@@ -477,3 +477,27 @@ def test_layout_survives_a_broken_file(client, clean_layout):
     clean_layout.LAYOUT.parent.mkdir(parents=True, exist_ok=True)
     clean_layout.LAYOUT.write_text("{not json")
     assert _names(client)[0] == "Netflix"
+
+
+def test_tv_off_without_cec_blacks_out_and_wakes(client, fake_mpv, fake_input):
+    """Off works without HDMI-CEC: playback stops, the home screen goes black, casting wakes it."""
+    client.post("/api/cast", {"url": YT})
+    core.sleep_timer.set(30)
+    code, body, _ = client.post("/api/tv_power", {"action": "off"})
+    assert code == 200 and body["power"] == "standby" and body["cec"] is False
+    assert ["stop"] in fake_mpv.commands and core.sleep_timer.at is None
+    assert client.get("/api/status")[1]["screen_off"] is True
+    assert client.get("/api/tv_power")[1]["power"] == "standby"
+    client.post("/api/cast", {"url": YT})
+    assert "screen_off" not in client.get("/api/status")[1]
+
+
+def test_tv_off_first_key_only_wakes(client, fake_input):
+    core.tv.current = "https://www.netflix.com/browse"
+    client.post("/api/tv_power", {"action": "off"})
+    assert core.tv.current == core.HOME_URL
+    client.post("/api/key", {"key": "right"})
+    assert fake_input.events == [] and not core.power.off
+    client.post("/api/key", {"key": "right"})
+    assert fake_input.events == [("key", "right")]
+    assert client.post("/api/tv_power", {"action": "dim"})[0] == 400

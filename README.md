@@ -88,7 +88,7 @@ Without HACS, copy `custom_components/kiek` into Home Assistant's `config/custom
 
 | Entity / action | What it does |
 |---|---|
-| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …). **Turn on/off** switches the TV itself, if HDMI-CEC works (see below). **Sound mode** = the audio track, when a video has more than one |
+| `media_player.kiek_…` | Play/pause, skip, seek, volume, mute, queue, artwork for YouTube. **Source** = the home screen or an app (Netflix, NPO Start …). **Turn off** stops playback and blacks out the screen (and puts the TV in standby if HDMI-CEC works); **turn on** or casting anything brings it back (see [Turning the TV off](#turning-the-tv-off)). **Sound mode** = the audio track, when a video has more than one |
 | Media browser | Apps, recently played, **Search YouTube** (Home Assistant 2025.2 or newer), and your Home Assistant media (local media, cameras, text-to-speech) |
 | `remote.kiek_…_remote` | `remote.send_command` with `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `volume_up`, `volume_down` |
 | Buttons | **Home screen**, **Check for updates** |
@@ -216,9 +216,19 @@ claude mcp add --transport http kiek http://192.168.1.50:8080/mcp
 
 On Windows, use `"command": "python"` and a Windows path. If your TV has a password (see below), add it as a third item in `args`.
 
-**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps, remove them, rearrange the home screen and hide or restore built-in apps; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off over HDMI-CEC; set a sleep timer; and check for and install updates.
+**What Claude can do:** see what's on the TV and playing; cast links; search YouTube and pick a result, or play the top one; pause, play, skip, seek, set the volume and manage the queue; open apps and websites (for example a Netflix search page); add websites to the home screen as apps, remove them, rearrange the home screen and hide or restore built-in apps; press remote keys and type text on the TV; go home; replay recent items; switch the TV on or off; set a sleep timer; and check for and install updates.
 
 The Claude mobile app and claude.ai can't reach your home network, so this only works from Claude Desktop or Claude Code.
+
+## Turning the TV off
+
+**Off** (in the remote's Settings, Home Assistant's media player or Claude) works on every TV:
+
+- Whatever plays stops, Netflix & co. close and the sleep timer is cancelled.
+- The screen goes black, and the Pi switches its HDMI signal off (with `wlopm`, which the installer adds). Many TVs then show "no signal" and go to sleep by themselves.
+- With HDMI-CEC the TV itself goes to standby too.
+
+Casting something, opening an app, Spotify starting, **On**, or any remote button switches it back on (the first button press only wakes the screen). `KIEK_DISPLAY_OFF=0` keeps the HDMI signal on and just shows black.
 
 ## HDMI-CEC (TV power and the TV's own remote)
 
@@ -230,7 +240,7 @@ Over the HDMI cable, Kiek can:
 
 You need to **turn on CEC in the TV's settings**. Every brand has its own name for it: Anynet+ (Samsung), Bravia Sync (Sony), SimpLink (LG), EasyLink (Philips), Viera Link (Panasonic), Regza Link (Toshiba), CEC or HDMI control on most others. Some TVs also need "auto power on" or "device auto power" turned on.
 
-The installer adds `cec-ctl` (package `v4l-utils`) and uses `/dev/cec0` for HDMI0 or `/dev/cec1` for HDMI1, following `HDMI_PORT`. Without a working CEC connection, everything else keeps working and the on/off buttons stay hidden.
+The installer adds `cec-ctl` (package `v4l-utils`) and uses `/dev/cec0` for HDMI0 or `/dev/cec1` for HDMI1, following `HDMI_PORT`. Without a working CEC connection, everything else keeps working, and **Off** still stops playback and blacks out the screen (see below).
 
 To check it by hand: `cec-ctl -d /dev/cec0 --playback -o Kiek` then `cec-ctl -d /dev/cec0 -S` lists the devices on the HDMI bus. If the TV isn't listed, CEC is off on the TV or the cable doesn't carry it.
 
@@ -291,6 +301,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_TV_UI` | 1 | 0 = player only, no home screen |
 | `KIEK_AUTO_UPDATE` | 1 | Nightly update check (re-run `install.sh` after changing) |
 | `KIEK_REPO` | (empty) | Where updates come from |
+| `KIEK_DISPLAY_OFF` | 1 | 0 = turning the TV off shows a black screen but keeps the HDMI signal on |
 | `KIEK_CEC` | 1 | 0 = never talk to the TV over HDMI-CEC |
 | `KIEK_CEC_WAKE_ON_CAST` | 1 | 0 = don't switch the TV on and to the Pi when something starts |
 | `KIEK_CEC_KEYS` | 1 | 0 = ignore the TV's own remote |
@@ -370,7 +381,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 | `POST /api/youtube` | `{"query", "mode"}`: plays the top YouTube result |
 | `GET /api/youtube/search?query=…&limit=10`, `POST /api/youtube/search` | YouTube results without playing: `{"results": [{"id", "url", "title", "channel", "duration", "thumb", "live"}]}`. Play one with `/api/cast` |
 | `GET /api/info` | name, version, device id, `auth` (whether a password is needed) and `cec` (whether HDMI-CEC works); no password needed |
-| `POST /api/tv_power` | `{"action": "on" \| "off" \| "status"}`: TV power over HDMI-CEC; `GET` = status |
+| `POST /api/tv_power` | `{"action": "on" \| "off" \| "status"}`: off stops playback and blacks out the screen (plus CEC standby); `GET` = status. `/api/status` has `screen_off: true` while it is off |
 | `POST /api/input` | touchpad and keyboard: `{"type": "move" \| "click" \| "scroll" \| "key" \| "text", …}` |
 | `GET /api/update`, `POST /api/update` | update status (`latest` = newest version found); start an update, or `{"check_only": true}` to only look for one |
 | `POST /api/sleep` | `{"minutes"}`: stop playing and go home after that long (`0` cancels); `/api/status` then has `sleep_at` |

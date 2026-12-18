@@ -28,7 +28,7 @@ from webmedia import WebMedia
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.8"
+APP_VERSION = "1.9"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -45,6 +45,9 @@ STATIC = Path(__file__).with_name("static")
 KIOSK = os.environ.get("KIEK_KIOSK", "cage --").split()  # one-window Wayland kiosk
 BROWSER = os.environ.get("KIEK_BROWSER", "")
 TV_UI = os.environ.get("KIEK_TV_UI", "1") != "0"
+# Turning the TV off also switches the Pi's HDMI signal off (with wlopm, when installed), so TVs
+# without HDMI-CEC see "no signal" and many of them go to sleep. 0 keeps a black screen instead.
+DISPLAY_OFF = os.environ.get("KIEK_DISPLAY_OFF", "1") != "0"
 CDP_PORT = int(os.environ.get("KIEK_CDP_PORT", "9222"))
 HOME_URL = f"http://127.0.0.1:{PORT}/tv"
 BROWSER_HOSTS = [h for h in os.environ.get(
@@ -478,6 +481,8 @@ def status():
          "spotify_connect": spotify.available}
     if sleep_timer.at:
         s["sleep_at"] = int(sleep_timer.at)
+    if power.off:
+        s["screen_off"] = True
     if s["screen"] == "web":
         s["web_url"] = tv.current_url()
         media = web_media.now_playing()
@@ -571,7 +576,7 @@ def _load(target, mode, start=0):
     """mode: 'now' replaces what plays, 'queue' appends, 'next' plays after current.
     start: resume position in seconds (only used with 'now')."""
     spotify.release()
-    cec.on_play()  # TV on + switch to the Pi (in the background)
+    _on_play()  # screen and TV on + switch to the Pi (in the background)
     if mode == "queue":
         mpv.command("loadfile", target, "append-play")
     elif mode == "next":
@@ -601,7 +606,7 @@ def open_site(url):
     if not tv.enabled:
         raise RuntimeError("The TV browser isn't installed on the Pi (see README)")
     spotify.release()
-    cec.on_play()
+    _on_play()
     try:
         mpv.command("stop")
     except Exception:
@@ -736,7 +741,7 @@ def go_home():
 def _spotify_claim():
     """Spotify is about to make sound: stop mpv and leave Netflix & co. so the sound output is free.
     librespot waits for this (see spotify.py), so it returns once the output is let go."""
-    cec.on_play()
+    _on_play()
     try:
         if mpv.get("idle-active", True) is False:
             save_position()
@@ -874,7 +879,10 @@ sleep_timer = SleepTimer()
 
 
 def tv_key(key):
-    """Remote buttons. In the player they map to mpv; elsewhere to keys in the browser."""
+    """Remote buttons. In the player they map to mpv; elsewhere to keys in the browser.
+    While the TV is off, the first key only switches it back on."""
+    if power.off:
+        return power.set("on")
     sc = screen()
     if key == "home":
         return go_home()
@@ -890,6 +898,63 @@ def tv_key(key):
         if key in mapping:
             return control(*mapping[key])
     tv_input.key(key)
+
+
+# ---------------------------------------------------------------- on/off
+class Power:
+    """Off: stops what plays, goes home and blacks out the screen (tv.html turns black and the HDMI
+    signal goes off when wlopm can do that). With HDMI-CEC the TV itself goes to standby as well.
+    Anything that starts playing, or a remote key, switches it back on."""
+
+    def __init__(self):
+        self.off = False
+
+    def set(self, action):
+        if action == "off":
+            sleep_timer.set(0)
+            go_home()
+            self.off = True
+            _display(False)
+            cec.request("off")
+        else:
+            self.wake()
+            cec.request("on")
+        return "standby" if self.off else "on"
+
+    def wake(self):
+        if self.off:
+            self.off = False
+            _display(True)
+
+    def state(self):
+        """'on' or 'standby': what the TV reports over HDMI-CEC when it can, else what Kiek did."""
+        if self.off:
+            return "standby"
+        return cec.state()["tv_power"] or "on"
+
+
+def _display(on):
+    """Switches the HDMI signal on or off (wlr output power management; quietly does nothing
+    without wlopm or the TV browser)."""
+    if not (DISPLAY_OFF and SPAWN and tv.enabled and shutil.which("wlopm")):
+        return
+
+    def go():
+        try:
+            subprocess.run(["wlopm", "--on" if on else "--off", "*"], env=tv.env(for_clients=True),
+                           capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError) as e:
+            print("wlopm failed:", e, flush=True)
+    threading.Thread(target=go, daemon=True).start()
+
+
+power = Power()
+
+
+def _on_play():
+    """Something was cast, opened or started on Spotify: screen on, TV on and switched to the Pi."""
+    power.wake()
+    cec.on_play()
 
 
 # ---------------------------------------------------------------- updates

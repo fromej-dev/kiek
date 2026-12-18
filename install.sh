@@ -89,6 +89,7 @@ fi
 if [[ "$SKIP_TV" != "1" ]]; then
   echo "==> TV screen: kiosk window manager + seat manager"
   apt-get install -y cage seatd libwidevinecdm0 || apt-get install -y cage seatd
+  apt-get install -y wlopm || echo "   (wlopm not available: turning the TV off keeps a black screen)"
 
   if [[ "$ARCH" == "aarch64" ]] && ! command -v google-chrome-stable >/dev/null; then
     echo "==> Installing Google Chrome (supported by Netflix, Widevine built in)"

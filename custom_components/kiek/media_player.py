@@ -104,9 +104,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
-        if self._cec:
-            return SUPPORT | MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
-        return SUPPORT
+        # Off works without HDMI-CEC too: the Pi stops playback and blacks out the screen.
+        return SUPPORT | MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
 
     @property
     def _playing(self) -> bool:
@@ -123,7 +122,7 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
             return MediaPlayerState.PAUSED if self._s.get("paused") else MediaPlayerState.PLAYING
         if self._web:
             return MediaPlayerState.PAUSED if self._web.get("paused") else MediaPlayerState.PLAYING
-        if self._cec and self._s.get("tv_power") == "standby":
+        if self._s.get("screen_off") or (self._cec and self._s.get("tv_power") == "standby"):
             return MediaPlayerState.OFF
         if self._s.get("screen") == "web":
             return MediaPlayerState.ON

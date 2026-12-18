@@ -127,8 +127,9 @@ TOOLS = [
                     "home screen. 0 cancels the timer. get_status shows when it goes off (sleep_at).",
      "inputSchema": _obj({"minutes": {"type": "number", "minimum": 0, "maximum": 1440}}, ["minutes"])},
     {"name": "tv_power",
-     "description": "Switch the TV itself on or off (standby) over HDMI-CEC, or ask whether it is on. "
-                    "'on' also switches the TV's input to the Pi. Only works if the TV has CEC turned on.",
+     "description": "Switch the TV on or off, or ask whether it is on. 'off' stops playback and blacks out "
+                    "the screen; if the TV has HDMI-CEC it also goes to standby. 'on' (or casting anything) "
+                    "switches it back on and, with CEC, switches the TV's input to the Pi.",
      "inputSchema": _obj({"action": {"type": "string", "enum": ["on", "off", "status"]}}, ["action"])},
     {"name": "type_text",
      "description": "Type text into the focused field in the TV browser (e.g. a search box). enter=true presses Enter after.",
@@ -259,15 +260,15 @@ def call_tool(name, a):
         core.request_update()
         return "Update check started. If there is a new version, Kiek restarts within a minute; ask get_update_status after that."
     if name == "tv_power":
-        c, action = core.cec, a["action"]
-        if not c.state()["cec"]:
-            raise RuntimeError("HDMI-CEC isn't available on the Pi (cec-ctl missing, CEC off, or no TV found)")
+        action = a["action"]
         if action == "status":
-            return f"The TV is {c.query_power() or 'in an unknown state (it did not answer)'}"
+            if core.cec.state()["cec"] and not core.power.off:
+                core.cec.query_power()
+            return f"The TV is {core.power.state()}"
         if action not in ("on", "off"):
             raise ValueError("action must be on, off or status")
-        c.request(action)
-        return "Turning the TV on and switching to the Pi" if action == "on" else "Turning the TV off"
+        core.power.set(action)
+        return "Turning the TV on" if action == "on" else "Stopped playback and turned the TV off"
     if name == "sleep_timer":
         at = core.sleep_timer.set(a.get("minutes", 0))
         if not at:

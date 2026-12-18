@@ -261,6 +261,7 @@ def fake_input(monkeypatch):
 def _clean_state(request):
     """Every test starts on the home screen with an empty player and history."""
     core.tv.current = core.HOME_URL
+    core.power.off = False
     with core.history.lock:
         core.history.items = []
     with core.spotify.lock:

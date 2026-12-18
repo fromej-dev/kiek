@@ -37,12 +37,15 @@
   .connect .sub { font-size:.95vw; color:var(--dim); }
   #qr { width:7vw; height:7vw; background:#fff; border-radius:.5vw; padding:.35vw; display:flex; }
   #qr svg { width:100%; height:100%; }
+  #off { display:none; position:fixed; inset:0; background:#000; z-index:100; cursor:none; }
+  #off.show { display:block; }
   #np { display:none; align-items:center; gap:1.2vw; background:#ffffff12; border-radius:1vw; padding:1vw 1.4vw; font-size:1.2vw; }
   #np.show { display:flex; }
   #np .t { font-weight:700; }
 </style>
 </head>
 <body>
+<div id="off"></div>
 <div class="wrap">
   <header>
     <div class="logo">
@@ -179,6 +182,7 @@ function show(s) {
       if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(pair); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); }
       else $('qr').style.display = 'none';
     }
+    $('off').classList.toggle('show', !!s.screen_off);   // "off": a black screen
     const playing = s.player_ready && !s.idle;   // audio plays "behind" the home screen
     $('np').classList.toggle('show', !!playing);
     if (playing) {
