@@ -449,7 +449,7 @@
     <button class="pill" onclick="tvPower('on')">On</button><button class="pill" onclick="tvPower('off')">Off</button></div>
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-refresh"/></svg></div><div class="grow"><div class="k">Version on the TV</div><div class="v" id="setVer">…</div><div class="k" id="setUpd" style="margin-top:4px"></div></div></div>
   <div class="rowline hide" id="apkRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Android app</div><div class="v" id="appVer">Get the latest version</div></div>
-    <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg>Get</a></div>
+    <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg><span id="apkLabel">Get</span></a></div>
   <div class="rowline hide" id="openAppRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Have the Kiek app?</div><div class="v">Connect it to this TV</div></div>
     <a class="pill" id="openApp" href="#" style="text-decoration:none">Open app</a></div>
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-moon"/></svg></div><div class="grow"><div class="k">Sleep timer</div><div class="v" id="setSleep">Off</div>
@@ -928,12 +928,37 @@ async function loadSettings() {
       $('apkLink').href = `https://github.com/${gh[1]}/${gh[2]}/releases/download/app-latest/Kiek.apk`;
       $('apkRow').classList.remove('hide');
       if (APP) try { $('appVer').textContent = 'This phone has ' + Android.appVersion(); } catch (e) {}
+      checkApk(gh[1], gh[2]);
     }
     if (!APP && /Android/i.test(navigator.userAgent)) {  // hand the address and password to the app
       const q = 'address=' + encodeURIComponent(location.origin) + (token ? '&token=' + encodeURIComponent(token) : '');
       const fb = gh ? ';S.browser_fallback_url=' + encodeURIComponent($('apkLink').href) : '';
       $('openApp').href = `intent://connect?${q}#Intent;scheme=kiek;package=nl.kiek.remote${fb};end`;
       $('openAppRow').classList.remove('hide');
+    }
+  } catch (e) {}
+}
+// The newest APK is the "app-latest" GitHub release, titled "Kiek Android app 1.4.57"
+// (older builds: "... (build 57)"). Its last number is the build number, which is
+// also the last part of the app's own version name.
+async function checkApk(owner, repo) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/app-latest`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const title = (await r.json()).name || '';
+    const nums = title.match(/\d+/g);
+    if (!nums) return;
+    const latest = +nums[nums.length - 1];
+    const latestName = (title.match(/\d+\.\d+\.\d+/) || [])[0] || 'build ' + latest;
+    let mine = '';
+    if (APP) try { mine = Android.appVersion(); } catch (e) {}
+    const m = mine.match(/(\d+)\s*$/);
+    if (!m) { $('appVer').textContent = 'Latest version ' + latestName; return; }
+    if (+m[1] >= latest) {
+      $('appVer').textContent = 'This phone has ' + mine + ' · up to date';
+    } else {
+      $('appVer').textContent = 'This phone has ' + mine + ' · ' + latestName + ' is available';
+      $('apkLabel').textContent = 'Update';
     }
   } catch (e) {}
 }
