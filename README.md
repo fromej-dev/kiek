@@ -71,6 +71,7 @@ What you get:
 - **Library tab:** your TV's apps and everything you played recently, with thumbnails. Tap to play again. Videos you stopped halfway show a progress bar and **Resume from 12:34**; **From start** plays them from the beginning. **Add app** puts any website on the TV's home screen (see [Add your own apps](#add-your-own-apps-pwas)).
 - **Share menu:** **Play on TV** and **Add to TV queue** work from YouTube, Netflix, the browser, the gallery and file apps. A small card shows the progress and confirms when it's playing. **Add to TV home screen** turns the shared website into an app on the TV.
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
+- **TV on/off from your home screen:** add the **TV power** widget, or long-press the Kiek icon and drag **TV on/off** onto the home screen. One tap turns the TV off, or back on.
 - **Haptics:** every button gives a small tap you can feel.
 - **Settings (gear icon):** the TV's address and version, a sleep timer, update checks, a link to the newest app, and **Change TV**.
 
@@ -222,7 +223,7 @@ The Claude mobile app and claude.ai can't reach your home network, so this only 
 
 ## Turning the TV off
 
-**Off** (in the remote's Settings, Home Assistant's media player or Claude) works on every TV:
+The **power button** at the top of the remote, next to the settings cog, turns the TV off with one tap; it turns green while the TV is off and a second tap turns it back on. In the Android app, long-press the Kiek icon for **TV on/off** (drag it out to keep it on your home screen), or add the **TV power** widget. Off (also in Home Assistant's media player or from Claude) works on every TV:
 
 - Whatever plays stops, Netflix & co. close and the sleep timer is cancelled.
 - The screen goes black, and the Pi switches its HDMI signal off (with `wlopm`, which the installer adds). Many TVs then show "no signal" and go to sleep by themselves.

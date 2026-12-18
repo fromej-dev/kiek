@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Kiek icon: "TV on/off". Drag it out to put it on the home screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="power"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_power"
+        android:shortcutShortLabel="@string/power_short"
+        android:shortcutLongLabel="@string/power_toggle">
+        <intent
+            android:action="nl.kiek.remote.POWER"
+            android:targetPackage="nl.kiek.remote"
+            android:targetClass="nl.kiek.remote.PowerActivity" />
+    </shortcut>
+</shortcuts>
