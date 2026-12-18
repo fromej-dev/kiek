@@ -49,6 +49,7 @@ class SpotifyConnect:
         self.on_play = on_play or (lambda: None)
         self.lock = threading.Lock()
         self.proc = None
+        self.sink_open = False  # librespot has the TV's sound output open (nothing else can use it)
         self.binary = shutil.which(LIBRESPOT) if ENABLED else None
         self._clear()
 
@@ -107,7 +108,8 @@ class SpotifyConnect:
             elif kind == "loading":
                 claim = True
             elif kind == "sink":
-                claim = ev.get("SINK_STATUS") == "running"
+                self.sink_open = ev.get("SINK_STATUS") == "running"
+                claim = self.sink_open
             elif kind == "volume_changed":
                 vol = _num(ev.get("VOLUME"), 65535 / 100)
                 self.volume = round(vol) if vol is not None else None
@@ -150,6 +152,7 @@ class SpotifyConnect:
             self.proc.wait()
             with self.lock:
                 self._clear()
+                self.sink_open = False
             # back off when it keeps failing (no network, sound output missing)
             delay = 2 if time.time() - started > 60 else min(delay * 2, 60)
             print(f"Spotify Connect exited ({self.proc.returncode}); restarting in {delay}s", flush=True)
@@ -160,6 +163,7 @@ class SpotifyConnect:
         with self.lock:
             had = bool(self.track)
             self._clear()
+            self.sink_open = False
         proc = self.proc
         if proc and proc.poll() is None:
             try:
@@ -169,9 +173,10 @@ class SpotifyConnect:
         return had
 
     def release(self):
-        """Kiek is about to play something else: stop Spotify if it is making sound."""
+        """Kiek is about to play something else: stop Spotify if it is making sound, or still
+        holds the sound output (the TV's HDMI sound can only be used by one program at a time)."""
         with self.lock:
-            busy = self.playing
+            busy = self.playing or self.sink_open
         if busy:
             self.stop()
             time.sleep(0.5)  # let librespot close the sound output

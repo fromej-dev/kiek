@@ -151,3 +151,16 @@ def test_librespot_arguments(monkeypatch):
     assert "--emit-sink-events" in args and "--disable-audio-cache" in args
     hook = args[args.index("--onevent") + 1].split()
     assert hook == [sys.executable, str(ROOT / "kiek" / "spotify_event.py")]
+
+
+def test_release_stops_librespot_while_it_holds_the_sound_output(monkeypatch):
+    from spotify import SpotifyConnect
+    sp = SpotifyConnect("/tmp/kiek-test-spotify", spawn=False)
+    stopped = []
+    monkeypatch.setattr(sp, "stop", lambda: stopped.append(1))
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    sp.handle({"PLAYER_EVENT": "sink", "SINK_STATUS": "running"})
+    assert sp.release() and stopped
+    sp.handle({"PLAYER_EVENT": "sink", "SINK_STATUS": "closed"})
+    stopped.clear()
+    assert not sp.release() and not stopped
