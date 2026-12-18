@@ -8,4 +8,8 @@
     <string name="share_app_done_pwa">%1$s is now an app on your TV</string>
     <string name="share_app_done_bookmark">%1$s is on your TV home screen</string>
     <string name="share_app_failed">The TV couldn\'t add that site</string>
+    <string name="power_short">TV on/off</string>
+    <string name="power_toggle">Turn the TV off or on</string>
+    <string name="power_widget">TV power</string>
+    <string name="power_widget_desc">One tap turns the TV off, or back on</string>
 </resources>

@@ -32,11 +32,15 @@
   .brand { display:flex; align-items:center; gap:9px; font-weight:700; font-size:19px; letter-spacing:.01em; }
   .brand svg { width:28px; height:28px; }
   .chip { margin-left:auto; display:flex; align-items:center; gap:7px; padding:6px 12px; border-radius:99px; background:var(--card); border:1px solid var(--line);
-    font-size:12.5px; color:var(--dim); max-width:48vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    font-size:12.5px; color:var(--dim); max-width:40vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .chip .dot { width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
   .chip.on .dot { background:var(--good); box-shadow:0 0 0 4px rgba(61,220,151,.15); }
   .icon-btn { width:40px; height:40px; border-radius:50%; display:grid; place-items:center; color:var(--dim); background:var(--card); border:1px solid var(--line); }
   .icon-btn:active { transform:scale(.92); }
+  /* TV power: red while the TV is on (tap to turn it off), green while it's off (tap to turn it on) */
+  .power-btn { color:var(--bad); border-color:rgba(255,107,107,.35); }
+  .power-btn.off { color:var(--good); border-color:rgba(61,220,151,.35); }
+  .power-btn.busy { opacity:.5; }
 
   main { padding:4px 16px 0; max-width:520px; margin:0 auto; }
   .tab { display:none; animation:fade .22s ease; }
@@ -287,6 +291,7 @@
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7A6.995 6.995 0 0 1 7.58 6.58L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 0 0 18 0c0-2.74-1.23-5.18-3.17-6.83z"/></symbol>
   <symbol id="i-tv" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/></symbol>
   <symbol id="i-movie" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 17.93A8 8 0 0 1 4 12c0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54A2 2 0 0 0 16 16h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41A8 8 0 0 1 20 12c0 2.08-.8 3.97-2.1 5.39z"/></symbol>
@@ -302,6 +307,7 @@
     Kiek
   </div>
   <div class="chip" id="chip"><span class="dot"></span><span id="chipText">Connecting…</span></div>
+  <button class="icon-btn power-btn" id="powerBtn" onclick="powerToggle()" aria-label="Turn the TV off"><svg class="i"><use href="#i-power"/></svg></button>
   <button class="icon-btn" onclick="openSheet('settings')" aria-label="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
 </header>
 
@@ -964,8 +970,22 @@ async function checkApk(owner, repo) {
 }
 async function tvPower(action) {
   buzz('confirm');
+  const b = $('powerBtn'); b.classList.add('busy');
   const j = await post('/api/tv_power', { action });
-  if (j.ok) { $('cecState').textContent = 'The TV is ' + (j.power === 'standby' ? 'off' : j.power); toast(action === 'on' ? 'Turning the TV on' : 'Turning the TV off'); }
+  b.classList.remove('busy');
+  if (j.ok) {
+    $('cecState').textContent = 'The TV is ' + (j.power === 'standby' ? 'off' : j.power);
+    showPower(j.power === 'standby' || (action === 'off' && j.power !== 'on'));
+    toast(action === 'on' ? 'Turning the TV on' : 'Turning the TV off');
+  }
+}
+function tvIsOff(s) { return !!(s.screen_off || s.tv_power === 'standby'); }
+// The power button in the header: one tap turns the TV off, or back on when it is off.
+function powerToggle() { tvPower($('powerBtn').classList.contains('off') ? 'on' : 'off'); }
+function showPower(off) {
+  const b = $('powerBtn');
+  b.classList.toggle('off', off);
+  b.setAttribute('aria-label', off ? 'Turn the TV on' : 'Turn the TV off');
 }
 function showSleep(at) {
   $('setSleep').textContent = at ? 'Stops at ' + new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Off';
@@ -1115,7 +1135,9 @@ function render(s) {
   const sc = s.screen, playing = s.player_ready && !s.idle;
   const chip = $('chip');
   chip.classList.toggle('on', true);
-  $('chipText').textContent = playing ? (s.paused ? 'Paused' : 'Playing') : sc === 'web' ? hostOf(s.web_url) : sc === 'home' ? 'Home screen' : 'Ready';
+  const off = tvIsOff(s);
+  showPower(off);
+  $('chipText').textContent = off ? 'TV off' : playing ? (s.paused ? 'Paused' : 'Playing') : sc === 'web' ? hostOf(s.web_url) : sc === 'home' ? 'Home screen' : 'Ready';
 
   const web = sc === 'web';
   $('web').classList.toggle('hide', !web);

@@ -24,6 +24,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- kiek://connect?address=...&token=... from "Open app" on the remote page in a browser -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -84,5 +85,31 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity-alias>
+
+        <!-- TV on/off without opening the remote: from the launcher shortcut and the widget -->
+        <activity
+            android:name=".PowerActivity"
+            android:exported="true"
+            android:label="@string/power_short"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="nl.kiek.remote.POWER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Home screen widget: a TV power button -->
+        <receiver
+            android:name=".PowerWidget"
+            android:exported="true"
+            android:label="@string/power_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/power_widget" />
+        </receiver>
     </application>
 </manifest>
