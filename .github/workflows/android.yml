@@ -53,7 +53,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk Kiek.apk
           gh release delete app-latest --yes --cleanup-tag || true
           gh release create app-latest Kiek.apk \
-            --title "Kiek Android app (build ${{ github.run_number }})" \
+            --title "Kiek Android app $(grep '^kiekVersion=' android/gradle.properties | cut -d= -f2).${{ github.run_number }}" \
             --notes "Open this page on your Android phone and tap Kiek.apk to install or update." \
             --prerelease --latest=false
 
