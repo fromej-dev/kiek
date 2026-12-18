@@ -30,7 +30,7 @@ from webmedia import WebMedia
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.11"
+APP_VERSION = "1.12"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -51,6 +51,10 @@ TV_UI = os.environ.get("KIEK_TV_UI", "1") != "0"
 # without HDMI-CEC see "no signal" and many of them go to sleep. 0 keeps a black screen instead.
 DISPLAY_OFF = os.environ.get("KIEK_DISPLAY_OFF", "1") != "0"
 CDP_PORT = int(os.environ.get("KIEK_CDP_PORT", "9222"))
+# While Chrome starts (several seconds on a Pi 4), the TV keeps showing the Kiek logo from the
+# boot screen instead of going black. KIEK_BOOT=0 turns it off.
+SPLASH = STATIC / "splash.png"
+SPLASH_ON = os.environ.get("KIEK_BOOT", "1") != "0"
 HOME_URL = f"http://127.0.0.1:{PORT}/tv"
 BROWSER_HOSTS = [h for h in os.environ.get(
     "KIEK_BROWSER_HOSTS",
@@ -94,6 +98,13 @@ def lan_ip():
         return "127.0.0.1"
     finally:
         s.close()
+
+
+def wait_for_network(timeout=120):
+    """Waits until the Pi has a network address (Kiek starts before the network at boot)."""
+    end = time.time() + timeout
+    while lan_ip() == "127.0.0.1" and time.time() < end:
+        time.sleep(1)
 
 
 def extract_url(text):
@@ -164,6 +175,8 @@ class TvScreen:
         self.start_url = HOME_URL
         self.next_url = None
         self.current = HOME_URL  # used when the browser can't be asked (Firefox, tests)
+        self.splash = None
+        self.page_shown = threading.Event()  # set by the home screen once it has drawn itself
 
     def env(self, for_clients=False):
         env = dict(os.environ, XDG_RUNTIME_DIR=str(self.run_dir), LIBSEAT_BACKEND="seatd",
@@ -190,7 +203,11 @@ class TvScreen:
                 (self.run_dir / f).unlink(missing_ok=True)
             print("starting TV screen:", self.start_url, flush=True)
             self.current = self.start_url
-            self.proc = subprocess.Popen(KIOSK + browser_cmd(self.start_url), env=self.env(),
+            home = self.start_url == HOME_URL
+            self.page_shown.clear()
+            # #boot: the home screen starts with the same logo as the splash and fades it out
+            url = self.start_url + ("#boot" if home and SPLASH_ON else "")
+            self.proc = subprocess.Popen(KIOSK + browser_cmd(url), env=self.env(),
                                          start_new_session=True)
             sock = self.run_dir / "wayland-0"
             for _ in range(300):
@@ -198,14 +215,57 @@ class TvScreen:
                     break
                 time.sleep(0.1)
             if self.proc.poll() is None:
+                if home:
+                    self._show_splash()
                 time.sleep(1)
                 self.ready.set()
             self.proc.wait()
             self.ready.clear()
+            self._hide_splash()
             self.start_url, self.next_url = (self.next_url or HOME_URL), None
             if self.start_url == HOME_URL:
                 print(f"TV screen exited ({self.proc.returncode}); restarting", flush=True)
                 time.sleep(2)
+
+    def _show_splash(self):
+        """Shows the Kiek logo full screen (a second window under Chrome's) until the home screen
+        has drawn itself, so the TV doesn't go black while Chrome starts."""
+        if not (SPLASH_ON and SPLASH.exists() and shutil.which("mpv")):
+            return
+        self._hide_splash()
+        try:
+            proc = subprocess.Popen(
+                ["mpv", "--no-config", "--really-quiet", "--vo=gpu,wlshm", "--gpu-context=wayland",
+                 "--hwdec=no", "--fullscreen", "--no-audio", "--image-display-duration=inf",
+                 "--keep-open=yes", "--osc=no", "--osd-level=0", "--no-input-default-bindings",
+                 "--input-vo-keyboard=no", "--cursor-autohide=always", "--title=Kiek", str(SPLASH)],
+                env=self.env(for_clients=True), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            print("splash failed:", e, flush=True)
+            return
+        self.splash = proc
+
+        def wait_for_home():  # never longer than 2 minutes, even if the home screen never says so
+            self.page_shown.wait(120)
+            time.sleep(0.3)  # Chrome's frame is on screen by now
+            self._hide_splash(proc)
+        threading.Thread(target=wait_for_home, daemon=True).start()
+
+    def _hide_splash(self, only=None):
+        proc = self.splash
+        if proc is None or (only is not None and proc is not only):
+            return
+        self.splash = None
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+        threading.Thread(target=proc.wait, daemon=True).start()
+
+    def shown(self):
+        """The home screen has drawn itself (it says so from tv.html)."""
+        self.page_shown.set()
 
     def _cdp(self, path, method="GET"):
         with urlopen(Request(f"http://127.0.0.1:{CDP_PORT}{path}", method=method), timeout=4) as r:
@@ -1012,6 +1072,7 @@ def _watcher():
     """Learns titles and resume positions for the recent list; shows a 'ready' banner in plain mode."""
     was_idle = None
     saved_at = 0
+    banner_ip = None  # the address in the banner; Kiek starts before the network, so it can change
     while True:
         time.sleep(2)
         if not mpv.ready():
@@ -1033,9 +1094,11 @@ def _watcher():
         if tv.enabled:
             continue
         idle = mpv.get("idle-active")
-        if idle and was_idle is not True:
+        ip = lan_ip() if idle else banner_ip
+        if idle and (was_idle is not True or ip != banner_ip):
+            banner_ip = ip
             try:
-                mpv.command("show-text", f"Kiek ready\nOpen http://{lan_ip()}:{PORT} on your phone", 86_400_000)
+                mpv.command("show-text", f"Kiek ready\nOpen http://{ip}:{PORT} on your phone", 86_400_000)
             except Exception:
                 pass
         elif idle is False and was_idle:
@@ -1050,8 +1113,11 @@ def start():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     tv.start()
     mpv.start()
-    if SPAWN:  # librespot picks its sound output once: wait for PipeWire like the players do
-        threading.Thread(target=lambda: (audio.wait_ready(), spotify.start()), daemon=True).start()
+    if SPAWN:  # librespot picks its sound output once: wait for PipeWire like the players do.
+        # Kiek starts before the network is up (for a quick boot); librespot announces itself on the
+        # network when it starts, so it waits for an address too.
+        threading.Thread(target=lambda: (audio.wait_ready(), wait_for_network(), spotify.start()),
+                         daemon=True).start()
     else:
         spotify.start()
     cec.start()

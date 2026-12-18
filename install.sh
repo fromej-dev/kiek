@@ -11,6 +11,7 @@
 #   sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh name in the Spotify app's device list
 #   sudo KIEK_OVERSCAN=40 ./install.sh                TV cuts off the edges: 40 px border (see overscan.sh)
 #   sudo KIEK_AUDIO=0 ./install.sh                    no PipeWire/Bluetooth: sound only on the TV's HDMI port
+#   sudo KIEK_BOOT=0 ./install.sh                     leave the boot alone (no Kiek logo, no boot tuning)
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo: sudo ./install.sh"; exit 1; fi
@@ -21,7 +22,7 @@ E_HDMI="${HDMI_PORT:-}"; E_PORT="${KIEK_PORT:-}"; E_REPO="${KIEK_REPO:-}"
 E_AUTO="${KIEK_AUTO_UPDATE:-}"; E_TOKEN="${KIEK_TOKEN:-}"; E_SKIPTV="${SKIP_TV_BROWSER:-}"
 E_CEC="${KIEK_CEC:-}"; E_CECWAKE="${KIEK_CEC_WAKE_ON_CAST:-}"
 E_SPOTIFY="${KIEK_SPOTIFY:-}"; E_SPOTNAME="${KIEK_SPOTIFY_NAME:-}"
-E_OVERSCAN="${KIEK_OVERSCAN:-}"; E_AUDIO="${KIEK_AUDIO:-}"
+E_OVERSCAN="${KIEK_OVERSCAN:-}"; E_AUDIO="${KIEK_AUDIO:-}"; E_BOOT="${KIEK_BOOT:-}"
 HAD_SETTINGS=0; [[ -f /etc/default/kiek ]] && HAD_SETTINGS=1 && . /etc/default/kiek
 RUN_USER="${SUDO_USER:-${KIEK_USER:-pi}}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
@@ -39,6 +40,7 @@ SPOTIFY_NAME="${E_SPOTNAME:-${KIEK_SPOTIFY_NAME:-Kiek}}"
 MAX_HEIGHT="${KIEK_MAX_HEIGHT:-1080}"
 OVERSCAN="${E_OVERSCAN:-${KIEK_OVERSCAN:-}}"
 AUDIO="${E_AUDIO:-${KIEK_AUDIO:-1}}"
+BOOT="${E_BOOT:-${KIEK_BOOT:-1}}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 ARCH="$(uname -m)"
 REPO_DIR=/opt/kiek-src
@@ -226,16 +228,87 @@ KIEK_SPOTIFY=$SPOTIFY
 KIEK_SPOTIFY_NAME="$SPOTIFY_NAME"
 KIEK_OVERSCAN=$OVERSCAN
 KIEK_AUDIO=$AUDIO
+KIEK_BOOT=$BOOT
 EOF
 chmod 640 /etc/default/kiek
 chgrp "$RUN_USER" /etc/default/kiek
 
+# ---------------------------------------------------------------- boot
+# A quick, quiet boot: the Kiek logo from power-on until the home screen, no text on the TV.
+CMDLINE=/boot/firmware/cmdline.txt; [[ -f $CMDLINE ]] || CMDLINE=/boot/cmdline.txt
+CONFIG=/boot/firmware/config.txt; [[ -f $CONFIG ]] || CONFIG=/boot/config.txt
+PLYMOUTH_QUIT=""
+if [[ "$BOOT" == "1" ]]; then
+  echo "==> Quick, quiet boot with the Kiek logo"
+  apt-get install -y --no-install-recommends plymouth || echo "!! Plymouth could not be installed; no logo while the Pi starts"
+  if command -v plymouth-set-default-theme >/dev/null; then
+    PLYMOUTH="$(command -v plymouth)"
+    THEME=/usr/share/plymouth/themes/kiek
+    REBUILD=0
+    install -d -m 755 "$THEME"
+    for f in kiek.plymouth kiek.script logo.png; do
+      if ! cmp -s "$APP_SRC/boot/plymouth/$f" "$THEME/$f"; then
+        install -m 644 "$APP_SRC/boot/plymouth/$f" "$THEME/$f"; REBUILD=1
+      fi
+    done
+    if [[ "$(plymouth-set-default-theme 2>/dev/null)" != "kiek" ]]; then
+      plymouth-set-default-theme kiek; REBUILD=1
+    fi
+    # The boot screen starts from the initramfs (when the Pi uses one), so that needs the theme too
+    if [[ $REBUILD -eq 1 ]] && command -v update-initramfs >/dev/null \
+       && compgen -G "$(dirname "$CMDLINE")/initramfs*" >/dev/null; then
+      echo "   Rebuilding the initramfs for the boot screen (takes a minute or two)"
+      update-initramfs -u -k all >/dev/null || echo "!! The initramfs could not be rebuilt; the logo may show a bit later"
+    fi
+    # When Plymouth stops, it leaves the logo on the screen until the TV screen takes over
+    mkdir -p /etc/systemd/system/plymouth-quit.service.d
+    printf '[Service]\nExecStart=\nExecStart=-%s quit --retain-splash\n' "$PLYMOUTH" \
+      >/etc/systemd/system/plymouth-quit.service.d/kiek.conf
+    # The TV screen needs the display, so Kiek stops the boot screen (keeping the logo) as it starts
+    PLYMOUTH_QUIT="ExecStartPre=+-$PLYMOUTH quit --retain-splash"
+  fi
+  if [[ -f $CMDLINE ]]; then
+    # Kernel text on tty3 instead of the TV, the boot logo instead of the raspberries, no cursor
+    python3 - "$CMDLINE" <<'PY'
+import sys
+path = sys.argv[1]
+tokens = ["console=tty3" if t == "console=tty1" else t for t in open(path).read().split()]
+for t in ("quiet", "splash", "loglevel=3", "logo.nologo", "plymouth.ignore-serial-consoles",
+          "vt.global_cursor_default=0", "consoleblank=0"):
+    key = t.split("=")[0] + "="
+    if t not in tokens and not ("=" in t and any(x.startswith(key) for x in tokens)):
+        tokens.append(t)
+open(path, "w").write(" ".join(tokens) + "\n")
+PY
+  fi
+  if [[ -f $CONFIG ]] && ! grep -q "^# Kiek: quick boot" "$CONFIG"; then
+    printf '\n[all]\n# Kiek: quick boot (no rainbow screen, no extra second of waiting)\ndisable_splash=1\nboot_delay=0\n' >>"$CONFIG"
+  fi
+  # No login prompt flashing on the TV (SSH, and Ctrl+Alt+F2 with a keyboard, still give a console)
+  systemctl disable getty@tty1.service 2>/dev/null || true
+  # Desktop extras that only slow the boot down on a TV
+  for unit in cups.service cups.socket cups.path cups-browsed.service ModemManager.service; do
+    if systemctl list-unit-files "$unit" 2>/dev/null | grep -q "^$unit"; then
+      systemctl disable --now "$unit" 2>/dev/null || true
+    fi
+  done
+else
+  # Only hide the console text and cursor behind the TV screen
+  if [[ -f $CMDLINE ]] && ! grep -q "vt.global_cursor_default=0" "$CMDLINE"; then
+    sed -i 's/$/ consoleblank=0 vt.global_cursor_default=0 quiet loglevel=3/' "$CMDLINE"
+  fi
+  rm -f /etc/systemd/system/plymouth-quit.service.d/kiek.conf
+  systemctl enable getty@tty1.service 2>/dev/null || true
+fi
+
 echo "==> Creating the services"
+# Kiek doesn't wait for the network: the home screen comes up first, and the address and QR code
+# appear as soon as there is one. yt-dlp updates itself on the side (kiek-ytdlp.service).
 cat >/etc/systemd/system/kiek.service <<EOF
 [Unit]
 Description=Kiek
-After=network-online.target sound.target seatd.service bluetooth.service user@$RUN_UID.service
-Wants=network-online.target
+After=sound.target seatd.service bluetooth.service user@$RUN_UID.service
+Wants=kiek-ytdlp.service
 
 [Service]
 User=$RUN_USER
@@ -243,8 +316,7 @@ Environment=HOME=$RUN_HOME
 # PipeWire (sound server, Bluetooth speaker) runs in this user's runtime directory
 Environment=XDG_RUNTIME_DIR=/run/user/$RUN_UID PIPEWIRE_RUNTIME_DIR=/run/user/$RUN_UID
 EnvironmentFile=/etc/default/kiek
-# Keep yt-dlp current on every start (YouTube changes often). Failure is ignored.
-ExecStartPre=+-/usr/local/bin/yt-dlp -U
+$PLYMOUTH_QUIT
 ExecStart=/usr/bin/python3 /opt/kiek/server.py
 KillMode=control-group
 Restart=always
@@ -252,6 +324,19 @@ RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/kiek-ytdlp.service <<EOF
+[Unit]
+Description=Kiek: update yt-dlp (YouTube changes often), each time Kiek starts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=-/usr/local/bin/yt-dlp -U
+TimeoutStartSec=5min
 EOF
 
 cat >/etc/systemd/system/kiek-update.service <<EOF
@@ -306,10 +391,6 @@ if [[ "$(hostname)" == "raspberrypi" ]]; then
   sed -i 's/\braspberrypi\b/kiek/g' /etc/hosts
 fi
 
-# Hide the console text and blinking cursor behind the TV screen
-if [[ -f /boot/firmware/cmdline.txt ]] && ! grep -q "vt.global_cursor_default=0" /boot/firmware/cmdline.txt; then
-  sed -i 's/$/ consoleblank=0 vt.global_cursor_default=0 quiet loglevel=3/' /boot/firmware/cmdline.txt
-fi
 # TV cuts off the edges: black border via the kernel's display margins (only when set,
 # so hand-made video= settings in cmdline.txt are left alone otherwise)
 if [[ -n "$OVERSCAN" && $FROM_UPDATE -eq 0 ]]; then

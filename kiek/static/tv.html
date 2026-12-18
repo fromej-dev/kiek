@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Kiek</title>
+<script>if (location.hash === '#boot') document.documentElement.classList.add('boot');</script>
 <style>
   :root { --bg:#0b0e12; --card:#161b22; --text:#eef2f6; --dim:#8a96a3; --accent:#4fb3ff; }
   * { box-sizing:border-box; }
@@ -42,9 +43,15 @@
   #np { display:none; align-items:center; gap:1.2vw; background:#ffffff12; border-radius:1vw; padding:1vw 1.4vw; font-size:1.2vw; }
   #np.show { display:flex; }
   #np .t { font-weight:700; }
+  /* Right after boot: the same picture as the boot screen, then it fades into the home screen */
+  #boot { display:none; position:fixed; inset:0; z-index:200; background:#0b0e12 url(/splash.png) center / cover no-repeat;
+    transition:opacity .8s ease; }
+  html.boot #boot { display:block; }
+  #boot.gone { opacity:0; }
 </style>
 </head>
 <body>
+<div id="boot"></div>
 <div id="off"></div>
 <div class="wrap">
   <header>
@@ -78,7 +85,6 @@
   </footer>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const rows = [[], []];        // tiles per row: 0 = apps, 1 = recent
@@ -179,7 +185,7 @@ function show(s) {
     else if (s.pair_url !== addressShown) {
       const pair = s.pair_url; addressShown = pair; $('addr').textContent = s.address.replace('http://', '');
       $('pw').textContent = s.token ? 'Password: ' + s.token : '';
-      if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(pair); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); }
+      if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(pair); q.make(); $('qr').innerHTML = q.createSvgTag({ margin: 0, scalable: true }); $('qr').style.display = ''; }
       else $('qr').style.display = 'none';
     }
     $('off').classList.toggle('show', !!s.screen_off);   // "off": a black screen
@@ -211,7 +217,27 @@ function connectLive() {
     if (es.readyState === EventSource.CLOSED) { setTimeout(connectLive, esDelay); esDelay = Math.min(esDelay * 2, 60000); }
   };
 }
-loadApps(); loadRecent(); poll(); connectLive();
+// The QR code library comes from the internet. Loaded on the side (not blocking the page) and tried
+// again until it works, because right after boot the network often isn't there yet.
+let qrTries = 0;
+function loadQr() {
+  if (window.qrcode) return;
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; s.async = true;
+  s.onload = () => { addressShown = ''; poll(); };
+  s.onerror = () => { s.remove(); setTimeout(loadQr, Math.min(30000, 2000 * ++qrTries)); };
+  document.head.appendChild(s);
+}
+// Boot: tell Kiek the page is on screen (it then closes its splash window under this one), wait a
+// moment for the apps, then fade the logo away.
+function bootDone(appsLoaded) {
+  requestAnimationFrame(() => requestAnimationFrame(() => post('/api/tv/shown')));
+  if (!document.documentElement.classList.contains('boot')) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const fade = () => { const b = $('boot'); b.classList.add('gone'); setTimeout(() => document.documentElement.classList.remove('boot'), 900); };
+  Promise.race([appsLoaded, new Promise(r => setTimeout(r, 1500))]).then(() => setTimeout(fade, 300));
+}
+const appsLoaded = loadApps(); loadRecent(); poll(); connectLive(); loadQr(); bootDone(appsLoaded);
 setInterval(() => { if (!live) loadRecent(); }, 4000); setInterval(() => { if (!live) poll(); }, 2000); setInterval(() => { if (!live) loadApps(); }, 10000);
 window.addEventListener('focus', () => { loadRecent(); poll(); });
 </script>

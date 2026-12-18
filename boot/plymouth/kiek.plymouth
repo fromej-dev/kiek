@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Kiek
+Description=The Kiek logo while the Pi starts
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/kiek
+ScriptFile=/usr/share/plymouth/themes/kiek/kiek.script

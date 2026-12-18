@@ -112,3 +112,36 @@ def test_history_drops_missing_files(tmp_path, monkeypatch):
     h.add(str(tmp_path / "gone.mp4"), "file")
     h.add(str(kept), "file")
     assert [i["url"] for i in h.list()] == [str(kept)]
+
+
+# ---------------------------------------------------------------- boot
+def test_wait_for_network_returns_once_there_is_an_address(monkeypatch):
+    answers = iter(["127.0.0.1", "127.0.0.1", "192.168.1.50"])
+    monkeypatch.setattr(core, "lan_ip", lambda: next(answers))
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    core.wait_for_network(timeout=60)
+    assert next(answers, "done") == "done"
+
+
+def test_wait_for_network_gives_up(monkeypatch):
+    monkeypatch.setattr(core, "lan_ip", lambda: "127.0.0.1")
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(core.time, "time", lambda: next(clock))
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    core.wait_for_network(timeout=30)  # returns instead of hanging
+
+
+def test_hide_splash_only_closes_its_own_window():
+    class Proc:
+        def __init__(self):
+            self.stopped = False
+        def terminate(self):
+            self.stopped = True
+        def wait(self):
+            return 0
+    old, new = Proc(), Proc()
+    core.tv.splash = new
+    core.tv._hide_splash(old)  # a late timer from an earlier start
+    assert core.tv.splash is new and not new.stopped
+    core.tv._hide_splash()
+    assert core.tv.splash is None and new.stopped

@@ -33,7 +33,7 @@ The home screen is always running on the TV. When you cast a video, the player a
 
 ## What you need
 
-- A Raspberry Pi 4 (2 GB or more) with **Raspberry Pi OS Lite (64-bit)**. Flash it with Raspberry Pi Imager and set Wi-Fi, a username and SSH in the Imager settings.
+- A Raspberry Pi 4 (2 GB or more) with **Raspberry Pi OS Lite (64-bit)**. Flash it with Raspberry Pi Imager and set Wi-Fi, a username and SSH in the Imager settings. The full Raspberry Pi OS (with desktop) works too: the installer switches its desktop off, but Lite boots a little faster.
 - The TV on the HDMI port **next to the USB-C power port** (HDMI 0).
 - Ethernet if possible. Wi-Fi works too.
 
@@ -53,9 +53,10 @@ Variations:
 - No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
 - TV cuts off the edges: `sudo KIEK_OVERSCAN=40 ./install.sh` (see Troubleshooting)
 - No Bluetooth speaker support, sound only through HDMI: `sudo KIEK_AUDIO=0 ./install.sh`
+- Leave the boot alone (no Kiek logo, no boot tuning): `sudo KIEK_BOOT=0 ./install.sh`
 - Another name in Spotify's device list: `sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh`. No Spotify Connect: `sudo KIEK_SPOTIFY=0 ./install.sh`
 
-After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
+From power-on, the TV shows the Kiek logo (no text, no raspberries) until the home screen fades in. After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
 
 ## The Android app
 
@@ -325,6 +326,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_SPOTIFY_NAME` | Kiek | The TV's name in the Spotify app |
 | `KIEK_SPOTIFY_DEVICE` | the TV's HDMI port | ALSA sound output for Spotify when PipeWire isn't running |
 | `KIEK_AUDIO` | 1 | 0 = no PipeWire or Bluetooth speaker; sound goes straight to the TV's HDMI port (re-run `install.sh` after changing) |
+| `KIEK_BOOT` | 1 | 1 = quick, quiet boot with the Kiek logo; 0 = leave the boot alone (re-run `install.sh` after changing) |
 | `KIEK_OVERSCAN` | (empty) | Black border in pixels when the TV cuts off the edges. Change it with `sudo kiek-overscan`, then reboot |
 
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
@@ -341,6 +343,8 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 
 - **Logs:** `journalctl -u kiek -f` (updates: `journalctl -u kiek-update`)
 - **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
+- **Slow start:** `systemd-analyze` shows how long the boot took, and `systemd-analyze blame` what took longest. Kiek doesn't wait for the network, so the home screen can come up before Wi-Fi; the address and QR code appear as soon as the Pi has one. A USB SSD instead of the SD card makes Chrome start a lot faster.
+- **Text or raspberries during boot:** re-run `sudo ./install.sh` and reboot; it installs the Kiek boot screen. The console is still there: plug in a keyboard and press Ctrl+Alt+F2, or use SSH.
 - **The picture doesn't fit the TV (edges cut off):** first look in the TV's picture settings for the picture size or aspect ratio and pick **Just Scan**, **Screen Fit**, **Full Pixel**, **Original** or **1:1** (the name depends on the brand). That gives the sharpest picture. If the TV has no such option, shrink the picture on the Pi: run `sudo kiek-overscan 40` and `sudo reboot`. Raise the number if the edges are still cut off, lower it if you see a black border. Use four numbers (`sudo kiek-overscan 60 60 30 30`, for left, right, top, bottom) when only some sides are cut off. `sudo kiek-overscan off` turns it off. The setting applies to everything on the screen: the home screen, Netflix and videos.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Settings says Bluetooth isn't available, or the speaker isn't found:** reboot the Pi once after the update that added it. Then check `systemctl --user -M $USER@ status pipewire wireplumber` (on the Pi, as Kiek's user), `bluetoothctl show` (should say `Powered: yes`) and `journalctl -u kiek | grep -i sound`. Put the speaker in pairing mode before you search; a speaker still connected to a phone often doesn't show up.
@@ -348,7 +352,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
 - **The TV isn't in Spotify's device list:** check `journalctl -u kiek | grep -i spotify` and `command -v librespot`. Re-run `sudo ./install.sh` to install it. The phone has to be on the same Wi-Fi.
-- **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
+- **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp (`journalctl -u kiek-ytdlp`).
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
 ## Files
@@ -357,6 +361,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 install.sh              installer (safe to re-run)
 update.sh               over-the-air updater (runs as root, with rollback)
 overscan.sh             black border for TVs that cut off the edges → /usr/local/sbin/kiek-overscan
+boot/plymouth/          the Kiek boot screen (Plymouth theme) → /usr/share/plymouth/themes/kiek
 kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
@@ -367,7 +372,7 @@ kiek/              the Pi app → /opt/kiek
   cec.py                HDMI-CEC: TV on/off, switch input, the TV's own remote
   spotify.py            Spotify Connect: runs librespot, tracks what it plays
   spotify_event.py      librespot's event hook: passes each event to Kiek
-  static/               remote page, TV home screen, apps.json
+  static/               remote page, TV home screen, apps.json, splash.png (logo while Chrome starts)
 mcp/kiek_mcp_bridge.py   Claude Desktop ↔ Pi bridge
 custom_components/kiek/  Home Assistant integration (HACS-ready, hacs.json; brand/ holds its icon and logo)
 android/                Android app source (Java, no extra libraries)
