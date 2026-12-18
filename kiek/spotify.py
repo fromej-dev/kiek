@@ -118,6 +118,10 @@ class SpotifyConnect:
                 self._clear()
                 if kind == "stopped":
                     self.client, self.volume = client, volume
+        if kind in ("track_changed", "playing", "paused", "stopped", "unavailable", "sink",
+                    "session_connected", "session_disconnected"):
+            extra = ev.get("SINK_STATUS") or ev.get("NAME") or ev.get("CLIENT_NAME") or ""
+            print("Spotify:", kind, extra, flush=True)
         if claim:
             self.on_play()  # free the sound output before librespot opens it
         return kind
@@ -128,7 +132,9 @@ class SpotifyConnect:
         return [self.binary or LIBRESPOT, "--name", NAME, "--device-type", "tv",
                 "--backend", "alsa", "--device", _device(), "--bitrate", "320",
                 "--initial-volume", "70", "--cache", str(cache), "--disable-audio-cache",
-                "--emit-sink-events", "--onevent", f"{sys.executable} {EVENT_SCRIPT}", "--quiet"]
+                "--emit-sink-events", "--onevent", f"{sys.executable} {EVENT_SCRIPT}"]
+        # no --quiet: librespot's own errors (login, a track it can't load, the sound output
+        # it can't open) go to Kiek's log, journalctl -u kiek
 
     def start(self):
         if self.available and self.spawn:

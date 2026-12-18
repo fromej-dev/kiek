@@ -318,6 +318,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
+- **Spotify says it plays on the TV but there's no sound:** `journalctl -u kiek | grep -iE 'spotify|librespot|alsa'` shows what librespot ran into, and which events reached Kiek (`Spotify: playing …`). No `Spotify:` lines means the events don't reach Kiek; `Device or resource busy` means something else holds the TV's sound output; an error loading the track usually means librespot is too old: `sudo apt-get update && sudo apt-get install --only-upgrade raspotify`.
 - **The TV isn't in Spotify's device list:** check `journalctl -u kiek | grep -i spotify` and `command -v librespot`. Re-run `sudo ./install.sh` to install it. The phone has to be on the same Wi-Fi.
 - **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp.
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
