@@ -43,8 +43,9 @@ def _num(value, scale=1.0):
 
 
 class SpotifyConnect:
-    def __init__(self, data_dir, spawn=True, on_play=None):
+    def __init__(self, data_dir, spawn=True, on_play=None, device=None):
         self.data_dir = Path(data_dir)
+        self.device = device or _device  # the sound output: the TV, or PipeWire (see audio.py)
         self.spawn = spawn
         self.on_play = on_play or (lambda: None)
         self.lock = threading.Lock()
@@ -126,7 +127,7 @@ class SpotifyConnect:
     def args(self):
         cache = self.data_dir / "spotify"
         return [self.binary or LIBRESPOT, "--name", NAME, "--device-type", "tv",
-                "--backend", "alsa", "--device", _device(), "--bitrate", "320",
+                "--backend", "alsa", "--device", self.device(), "--bitrate", "320",
                 "--initial-volume", "70", "--cache", str(cache), "--disable-audio-cache",
                 "--emit-sink-events", "--onevent", f"{sys.executable} {EVENT_SCRIPT}", "--quiet"]
 

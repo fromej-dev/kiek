@@ -458,9 +458,21 @@
     <a class="pill" id="apkLink" href="#" style="text-decoration:none"><svg class="i"><use href="#i-download"/></svg><span id="apkLabel">Get</span></a></div>
   <div class="rowline hide" id="openAppRow"><div class="ic"><svg class="i"><use href="#i-phone"/></svg></div><div class="grow"><div class="k">Have the Kiek app?</div><div class="v">Connect it to this TV</div></div>
     <a class="pill" id="openApp" href="#" style="text-decoration:none">Open app</a></div>
+  <div class="rowline" id="soundRow"><div class="ic"><svg class="i"><use href="#i-volup"/></svg></div><div class="grow"><div class="k">Sound plays on</div><div class="v" id="soundOut">…</div><div class="k" id="soundNote" style="margin-top:4px"></div>
+    <div class="pills" id="soundPills"><button class="pill" id="sndAuto" onclick="setSound('auto')">Speaker when it’s on</button><button class="pill" id="sndTv" onclick="setSound('tv')">Always the TV</button></div></div>
+    <button class="pill" id="btBtn" onclick="openSheet('bt')">Speaker</button></div>
   <div class="rowline"><div class="ic"><svg class="i"><use href="#i-moon"/></svg></div><div class="grow"><div class="k">Sleep timer</div><div class="v" id="setSleep">Off</div>
     <div class="pills"><button class="pill" onclick="setSleep(0)">Off</button><button class="pill" onclick="setSleep(15)">15 min</button><button class="pill" onclick="setSleep(30)">30 min</button><button class="pill" onclick="setSleep(60)">1 h</button><button class="pill" onclick="setSleep(90)">1.5 h</button></div></div></div>
   <div class="btnrow"><button class="btn primary" onclick="checkUpdate()"><svg class="i"><use href="#i-refresh"/></svg>Check for updates</button></div>
+</div>
+
+<div class="sheet" id="sheet-bt">
+  <div class="grab"></div>
+  <h3>Bluetooth speaker</h3>
+  <p class="muted" id="btIntro">Put your speaker in pairing mode, then search. Once paired, the TV’s sound moves to the speaker whenever you switch it on, and back to the TV when you switch it off.</p>
+  <div id="btCurrent"></div>
+  <div class="btnrow"><button class="btn primary" id="btScan" onclick="btScan()"><svg class="i"><use href="#i-search"/></svg>Search for speakers</button></div>
+  <div id="btList" style="margin-top:8px"></div>
 </div>
 
 <div class="sheet" id="sheet-tracks">
@@ -585,6 +597,7 @@ function openSheet(name) {
   closeSheets(true);
   $('sheet-' + name).classList.add('show'); $('backdrop').classList.add('show'); document.body.classList.add('no-scroll');
   if (name === 'settings') loadSettings();
+  if (name === 'bt') loadBt();
   if (name === 'type') setTimeout(() => $('typeBox').focus(), 250);
   if (name === 'addapp') {
     $('appResult').innerHTML = ''; $('addCurrent').classList.toggle('hide', S.screen !== 'web');
@@ -924,6 +937,7 @@ async function loadSettings() {
   $('cecState').textContent = S.screen_off ? 'The TV is off' : S.cec && S.tv_power ? 'The TV is ' + S.tv_power
     : S.cec ? 'On/off from here' : 'Off stops playback and turns the screen black';
   showSleep(S.sleep_at);
+  loadSound();
   try {
     const u = await (await fetch('/api/update', { headers: hdr() })).json();
     $('setVer').textContent = u.version || 'unknown';
@@ -1001,6 +1015,77 @@ async function checkUpdate() {
   if (j.ok) { $('setUpd').textContent = j.message; toast('Checking for updates'); setTimeout(loadSettings, 9000); }
 }
 
+// ------------------------------------------------------------------ sound output (TV or Bluetooth speaker)
+let SND = null;
+async function loadSound() {
+  try {
+    const r = await fetch('/api/audio', { headers: hdr() });
+    if (!r.ok) { $('soundRow').classList.add('hide'); return; }
+    showSound(await r.json());
+  } catch (e) { $('soundRow').classList.add('hide'); }
+}
+function showSound(a) {
+  SND = a; $('soundRow').classList.remove('hide');
+  const sp = a.speaker;
+  $('soundOut').textContent = a.output === 'speaker' && sp ? sp.name : 'The TV';
+  $('soundPills').classList.toggle('hide', !a.available || !sp);
+  $('btBtn').classList.toggle('hide', !a.available);
+  $('sndAuto').classList.toggle('sel', a.mode === 'auto'); $('sndTv').classList.toggle('sel', a.mode === 'tv');
+  $('sndAuto').style.borderColor = a.mode === 'auto' ? 'var(--accent)' : '';
+  $('sndTv').style.borderColor = a.mode === 'tv' ? 'var(--accent)' : '';
+  $('soundNote').textContent = !a.available ? (a.reason || '')
+    : !sp ? 'Pair a Bluetooth speaker to use it as a backup.'
+    : a.mode === 'tv' ? sp.name + ' is paired but not used.'
+    : sp.connected ? '' : sp.name + ' is off. It takes over within about 20 s of switching it on.';
+}
+async function setSound(mode) {
+  buzz();
+  const j = await post('/api/audio', { action: 'mode', mode });
+  if (j.ok) { showSound(j); if ($('sheet-bt').classList.contains('show')) showBtCurrent(j); toast(mode === 'tv' ? 'Sound stays on the TV' : 'Speaker when it’s on'); }
+}
+function showBtCurrent(a) {
+  const box = $('btCurrent'); box.innerHTML = '';
+  if (!a.speaker) return;
+  const row = document.createElement('div'); row.className = 'rowline';
+  row.innerHTML = `<div class="ic">${icon('volup')}</div><div class="grow"><div class="k">Paired speaker</div><div class="v"></div><div class="k"></div></div><button class="pill">Forget</button>`;
+  row.querySelector('.v').textContent = a.speaker.name;
+  row.querySelectorAll('.k')[1].textContent = a.speaker.connected ? (a.output === 'speaker' ? 'Connected · playing the sound' : 'Connected') : 'Off or out of range';
+  row.querySelector('button').onclick = btForget;
+  box.appendChild(row);
+}
+async function loadBt() {
+  $('btList').innerHTML = '';
+  try { const a = await (await fetch('/api/audio', { headers: hdr() })).json(); showBtCurrent(a); showSound(a); } catch (e) {}
+}
+async function btScan() {
+  buzz(); const b = $('btScan'); b.disabled = true; b.lastChild.textContent = 'Searching… (10 s)';
+  $('btList').innerHTML = '<div class="empty">Looking for Bluetooth devices nearby…</div>';
+  const j = await post('/api/audio', { action: 'scan' });
+  b.disabled = false; b.lastChild.textContent = 'Search again';
+  const box = $('btList'); box.innerHTML = '';
+  if (!j.ok) return;
+  if (!j.devices.length) { box.innerHTML = '<div class="empty">Nothing found. Is the speaker in pairing mode?</div>'; return; }
+  for (const d of j.devices) {
+    const row = document.createElement('button'); row.className = 'opt';
+    row.innerHTML = `${icon(d.audio ? 'volup' : 'phone')}<div class="grow"><div></div><div class="k"></div></div>`;
+    row.querySelector('.grow div').textContent = d.name;
+    row.querySelector('.k').textContent = (d.audio ? 'Speaker or headphones' : 'Other device') + (d.paired ? ' · paired' : '');
+    row.onclick = () => btPair(d, row);
+    box.appendChild(row);
+  }
+}
+async function btPair(d, row) {
+  buzz('confirm'); row.disabled = true; row.querySelector('.k').textContent = 'Pairing…';
+  const j = await post('/api/audio', { action: 'pair', mac: d.mac, name: d.name });
+  row.disabled = false;
+  if (j.ok) { toast('Paired with ' + d.name); $('btList').innerHTML = ''; showBtCurrent(j); showSound(j); setTimeout(loadBt, 4000); }
+  else row.querySelector('.k').textContent = 'Didn’t work. Tap to try again.';
+}
+async function btForget() {
+  buzz('confirm');
+  const j = await post('/api/audio', { action: 'forget' });
+  if (j.ok) { toast('Speaker forgotten'); showBtCurrent(j); showSound(j); }
+}
 // ------------------------------------------------------------------ remote ring
 (function () {
   const ring = $('ring'), ok = $('ok');

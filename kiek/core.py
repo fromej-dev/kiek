@@ -20,15 +20,17 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from audio import Audio
 from cec import cec
 from spotify import SpotifyConnect
+from spotify import _device as spotify_device
 from tvinput import TvInput
 from webmedia import WebMedia
 
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.10"
+APP_VERSION = "1.11"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -165,7 +167,7 @@ class TvScreen:
 
     def env(self, for_clients=False):
         env = dict(os.environ, XDG_RUNTIME_DIR=str(self.run_dir), LIBSEAT_BACKEND="seatd",
-                   MOZ_ENABLE_WAYLAND="1", WLR_LIBINPUT_NO_DEVICES="1")
+                   MOZ_ENABLE_WAYLAND="1", WLR_LIBINPUT_NO_DEVICES="1", **audio.env())
         env.pop("WAYLAND_DISPLAY", None)  # cage must not think it runs nested
         if for_clients:
             env["WAYLAND_DISPLAY"] = "wayland-0"
@@ -180,6 +182,7 @@ class TvScreen:
         threading.Thread(target=self._supervise, daemon=True).start()
 
     def _supervise(self):
+        audio.wait_ready()  # the browser's sound should go through PipeWire when it's there
         while True:
             self.run_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(self.run_dir, 0o700)
@@ -256,6 +259,7 @@ class TvScreen:
                 pass
 
 
+audio = Audio(DATA_DIR, spawn=SPAWN)
 tv = TvScreen()
 web_media = WebMedia(lambda: tv.page())
 
@@ -274,6 +278,7 @@ class Mpv:
             threading.Thread(target=self._supervise, daemon=True).start()
 
     def _supervise(self):
+        audio.wait_ready()
         while True:
             if tv.enabled:
                 tv.ready.wait()
@@ -287,7 +292,9 @@ class Mpv:
             except FileNotFoundError:
                 pass
             print("starting mpv", flush=True)
-            self.proc = subprocess.Popen(args + MPV_EXTRA, env=env)
+            if audio.pipewire():
+                env = dict(env or os.environ, **audio.env())
+            self.proc = subprocess.Popen(args + MPV_EXTRA + audio.mpv_args(), env=env)
             self.proc.wait()
             print(f"mpv exited ({self.proc.returncode}); restarting", flush=True)
             time.sleep(2)
@@ -757,7 +764,8 @@ def spotify_only():
     return bool(spotify.now_playing()) and mpv.get("idle-active", True) is not False
 
 
-spotify = SpotifyConnect(DATA_DIR, spawn=SPAWN, on_play=_spotify_claim)
+spotify = SpotifyConnect(DATA_DIR, spawn=SPAWN, on_play=_spotify_claim,
+                         device=lambda: audio.alsa_device(spotify_device()))
 
 
 def go_back():
@@ -1042,6 +1050,10 @@ def start():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     tv.start()
     mpv.start()
-    spotify.start()
+    if SPAWN:  # librespot picks its sound output once: wait for PipeWire like the players do
+        threading.Thread(target=lambda: (audio.wait_ready(), spotify.start()), daemon=True).start()
+    else:
+        spotify.start()
     cec.start()
+    audio.start()
     threading.Thread(target=_watcher, daemon=True).start()

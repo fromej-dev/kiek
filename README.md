@@ -15,6 +15,7 @@ Turns a Raspberry Pi 4 into a small smart TV that you control from your Android 
 - **Cast from your phone.** Share a YouTube or other video link, or a video, song or photo from your phone, and it plays on the TV.
 - **Netflix & co.** run full screen in Google Chrome on the TV. Your phone is the touchpad and keyboard.
 - **Spotify Connect.** The TV shows up as a speaker in the Spotify app on every phone and computer at home.
+- **Bluetooth speaker as backup.** Pair a Bluetooth speaker once; the sound moves to it whenever you switch it on, and back to the TV when you switch it off.
 - **Android app.** Finds the TV by itself, adds "Play on TV" and "Add to TV queue" to the Share menu, and turns your phone's volume buttons into TV volume buttons.
 - **Home Assistant:** the TV shows up by itself as a media player and a remote, for automations and dashboards.
 - **Claude can control it** through MCP: "put on some lo-fi", "pause", "open Netflix and search for Dark".
@@ -51,6 +52,7 @@ Variations:
 - Player only, without home screen or Netflix: `sudo SKIP_TV_BROWSER=1 ./install.sh`
 - No password (anyone on your Wi-Fi can use the TV): `sudo KIEK_TOKEN=off ./install.sh`
 - TV cuts off the edges: `sudo KIEK_OVERSCAN=40 ./install.sh` (see Troubleshooting)
+- No Bluetooth speaker support, sound only through HDMI: `sudo KIEK_AUDIO=0 ./install.sh`
 - Another name in Spotify's device list: `sudo KIEK_SPOTIFY_NAME="Living room" ./install.sh`. No Spotify Connect: `sudo KIEK_SPOTIFY=0 ./install.sh`
 
 After the reboot the TV shows the home screen, with the remote's address, its password and a QR code in the bottom-right corner. Scan the QR code with your phone's camera: it opens the remote with the password filled in, so one scan pairs the phone.
@@ -73,7 +75,7 @@ What you get:
 - **Volume buttons:** while the app is open, the phone's volume buttons change the TV's volume.
 - **TV on/off from your home screen:** add the **TV power** widget, or long-press the Kiek icon and drag **TV on/off** onto the home screen. One tap turns the TV off, or back on.
 - **Haptics:** every button gives a small tap you can feel.
-- **Settings (gear icon):** the TV's address and version, a sleep timer, update checks, a link to the newest app, and **Change TV**.
+- **Settings (gear icon):** the TV's address and version, where the sound plays (TV or Bluetooth speaker), a sleep timer, update checks, a link to the newest app, and **Change TV**.
 
 No app? Opening the address in Chrome and choosing **⋮ → Add to Home screen** gives you the same remote, but without the Share menu or volume buttons.
 
@@ -231,6 +233,18 @@ The **power button** at the top of the remote, next to the settings cog, turns t
 
 Casting something, opening an app, Spotify starting, **On**, or any remote button switches it back on (the first button press only wakes the screen). `KIEK_DISPLAY_OFF=0` keeps the HDMI signal on and just shows black.
 
+## Bluetooth speaker
+
+The Pi 4 has Bluetooth built in, so a Bluetooth speaker can take over the TV's sound: everything Kiek plays, Netflix & co. in the TV browser, and Spotify Connect.
+
+- **Pair once:** put the speaker in pairing mode, open **Settings → Sound plays on → Speaker** on the remote, tap **Search for speakers** and pick yours.
+- **Then it's automatic:** switch the speaker on and within about 20 seconds the sound moves to it, even in the middle of a video. Switch it off (or walk out of range) and the sound goes back to the TV.
+- **Always the TV:** tap **Always the TV** in Settings to keep the speaker paired but unused; **Speaker when it's on** turns it back on. Claude can switch it too ("play the sound on the TV").
+- **One speaker at a time.** Pairing another one replaces the first. **Forget** unpairs it.
+- **Picture and sound stay in sync** on the speaker: Bluetooth runs about 0.2 s behind, and the player and Chrome wait for it. The TV itself is silent while the speaker plays, so you don't hear an echo.
+
+This uses PipeWire, the standard Linux sound server, which the installer sets up (an update installs it too). **Reboot the Pi once** after the update that adds it. The paired speaker is kept in `~/.kiek/audio.json`.
+
 ## HDMI-CEC (TV power and the TV's own remote)
 
 Over the HDMI cable, Kiek can:
@@ -309,7 +323,8 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 | `KIEK_CEC_DEVICE` | `/dev/cec<HDMI_PORT>` | The CEC device to use |
 | `KIEK_SPOTIFY` | 1 | 0 = no Spotify Connect speaker |
 | `KIEK_SPOTIFY_NAME` | Kiek | The TV's name in the Spotify app |
-| `KIEK_SPOTIFY_DEVICE` | the TV's HDMI port | ALSA sound output for Spotify |
+| `KIEK_SPOTIFY_DEVICE` | the TV's HDMI port | ALSA sound output for Spotify when PipeWire isn't running |
+| `KIEK_AUDIO` | 1 | 0 = no PipeWire or Bluetooth speaker; sound goes straight to the TV's HDMI port (re-run `install.sh` after changing) |
 | `KIEK_OVERSCAN` | (empty) | Black border in pixels when the TV cuts off the edges. Change it with `sudo kiek-overscan`, then reboot |
 
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
@@ -328,6 +343,8 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **Black screen or no home screen:** check `systemctl status seatd kiek`. Try a reboot.
 - **The picture doesn't fit the TV (edges cut off):** first look in the TV's picture settings for the picture size or aspect ratio and pick **Just Scan**, **Screen Fit**, **Full Pixel**, **Original** or **1:1** (the name depends on the brand). That gives the sharpest picture. If the TV has no such option, shrink the picture on the Pi: run `sudo kiek-overscan 40` and `sudo reboot`. Raise the number if the edges are still cut off, lower it if you see a black border. Use four numbers (`sudo kiek-overscan 60 60 30 30`, for left, right, top, bottom) when only some sides are cut off. `sudo kiek-overscan off` turns it off. The setting applies to everything on the screen: the home screen, Netflix and videos.
 - **No sound:** you're probably on the other HDMI port. Run `sudo HDMI_PORT=1 ./install.sh`.
+- **Settings says Bluetooth isn't available, or the speaker isn't found:** reboot the Pi once after the update that added it. Then check `systemctl --user -M $USER@ status pipewire wireplumber` (on the Pi, as Kiek's user), `bluetoothctl show` (should say `Powered: yes`) and `journalctl -u kiek | grep -i sound`. Put the speaker in pairing mode before you search; a speaker still connected to a phone often doesn't show up.
+- **The speaker is on but the sound stays on the TV:** check that Settings says **Speaker when it's on**, and give it 20 seconds. Some speakers only reconnect to the last device they used: press their Bluetooth button once.
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
 - **The TV isn't in Spotify's device list:** check `journalctl -u kiek | grep -i spotify` and `command -v librespot`. Re-run `sudo ./install.sh` to install it. The phone has to be on the same Wi-Fi.
@@ -343,6 +360,7 @@ overscan.sh             black border for TVs that cut off the edges → /usr/loc
 kiek/              the Pi app → /opt/kiek
   server.py             web server: remote, TV page, API, MCP
   core.py               TV screen, player, history, actions
+  audio.py              sound output: TV or Bluetooth speaker (PipeWire)
   apps.py               the home screen's apps; adding websites/PWAs as apps
   mcp_tools.py          the tools Claude gets
   tvinput.py            virtual mouse/keyboard for the touchpad and arrows
