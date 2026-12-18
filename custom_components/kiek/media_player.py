@@ -113,9 +113,16 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         return bool(self._s.get("player_ready") and not self._s.get("idle"))
 
     @property
+    def _web(self) -> dict:
+        """What plays on a website on the TV (Netflix, YouTube, Spotify ...), when the Pi can tell."""
+        return (self._s.get("web_media") or {}) if self._s.get("screen") == "web" and not self._playing else {}
+
+    @property
     def state(self) -> MediaPlayerState:
         if self._playing:
             return MediaPlayerState.PAUSED if self._s.get("paused") else MediaPlayerState.PLAYING
+        if self._web:
+            return MediaPlayerState.PAUSED if self._web.get("paused") else MediaPlayerState.PLAYING
         if self._cec and self._s.get("tv_power") == "standby":
             return MediaPlayerState.OFF
         if self._s.get("screen") == "web":
@@ -172,6 +179,8 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
     def media_content_type(self) -> MediaType | None:
         if self._spotify:
             return MediaType.MUSIC
+        if self._web:
+            return MediaType.VIDEO if self._web.get("has_video") else MediaType.MUSIC
         return MediaType.VIDEO if self._playing else None
 
     @property
@@ -181,33 +190,44 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         if self._playing:
             return self._s.get("title") or None
         if self._s.get("screen") == "web":
-            return self._app_for(self._s.get("web_url"))
+            return self._web.get("title") or self._app_for(self._s.get("web_url"))
         return None
 
     @property
     def media_artist(self) -> str | None:
+        if self._web:
+            return self._web.get("artist") or None
         return self._s.get("artist") or None if self._spotify else None
 
     @property
     def media_album_name(self) -> str | None:
+        if self._web:
+            return self._web.get("album") or None
         return self._s.get("album") or None if self._spotify else None
 
     @property
     def media_image_url(self) -> str | None:
+        if self._web:
+            return self._web.get("artwork") or None
         return self._s.get("thumb") if self._playing else None
 
     @property
+    def _media(self) -> dict:
+        """Where the position and duration come from: the player or a website."""
+        return self._s if self._playing else self._web
+
+    @property
     def media_duration(self) -> int | None:
-        d = self._s.get("duration")
-        return int(d) if self._playing and d else None
+        d = self._media.get("duration")
+        return int(d) if d else None
 
     @property
     def media_position(self) -> int | None:
-        return int(self._s.get("position") or 0) if self._playing else None
+        return int(self._media.get("position") or 0) if self._media else None
 
     @property
     def media_position_updated_at(self):
-        return self._pos_at if self._playing else None
+        return self._pos_at if self._media else None
 
     @property
     def volume_level(self) -> float | None:
@@ -224,7 +244,7 @@ class KiekMediaPlayer(KiekEntity, MediaPlayerEntity):
         # Each update carries a freshly read position. Home Assistant counts forward
         # from media_position_updated_at, so restamp it whenever the position or the
         # pause state changes (also on resume, when the position itself is unchanged).
-        pos = (self._s.get("position"), bool(self._s.get("paused")))
+        pos = (self._media.get("position"), bool(self._media.get("paused")))
         if pos != self._last_pos:
             self._last_pos, self._pos_at = pos, dt_util.utcnow()
         super()._handle_coordinator_update()

@@ -23,11 +23,12 @@ from urllib.request import Request, urlopen
 from cec import cec
 from spotify import SpotifyConnect
 from tvinput import TvInput
+from webmedia import WebMedia
 
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.6"
+APP_VERSION = "1.7"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -220,6 +221,13 @@ class TvScreen:
                 pass
         return self.current
 
+    def page(self):
+        """The TV's page as DevTools lists it (url, webSocketDebuggerUrl), or None."""
+        if not (self.enabled and self.chrome and SPAWN):
+            return None
+        pages = self._pages()
+        return pages[0] if pages else None
+
     def navigate(self, url):
         if not self.enabled:
             raise RuntimeError("The TV browser isn't installed on the Pi (see README)")
@@ -246,6 +254,7 @@ class TvScreen:
 
 
 tv = TvScreen()
+web_media = WebMedia(lambda: tv.page())
 
 
 # ---------------------------------------------------------------- mpv
@@ -471,6 +480,9 @@ def status():
         s["sleep_at"] = int(sleep_timer.at)
     if s["screen"] == "web":
         s["web_url"] = tv.current_url()
+        media = web_media.now_playing()
+        if media:
+            s["web_media"] = media  # Netflix, YouTube ... in the TV browser (see webmedia.py)
     if not mpv.ready():
         s.update(player_ready=False, idle=True, playlist=[])
         return _with_spotify(s)
@@ -758,6 +770,9 @@ def control(action, value=None):
     # hand it back to the phone. Everything else goes to mpv, which is idle anyway.
     if action in ("toggle", "pause", "stop") and spotify_only():
         spotify.stop()
+        return
+    # A website plays (Netflix, YouTube ...): play and pause its video.
+    if action in ("toggle", "pause", "play") and screen() == "web" and web_media.control(action):
         return
     c = mpv.command
     if action == "toggle":
