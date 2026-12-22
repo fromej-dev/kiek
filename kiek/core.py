@@ -30,7 +30,7 @@ from webmedia import WebMedia
 # ---------------------------------------------------------------- settings
 # The Pi app's release number: the one place to bump when the Pi app changes.
 # (version() below is the git build stamp that update.sh writes.)
-APP_VERSION = "1.12"
+APP_VERSION = "1.13"
 PORT = int(os.environ.get("KIEK_PORT", "8080"))
 # Shared secret for the remote, the app, Home Assistant and MCP. The installer
 # generates one; "off" (or empty, on installs from before 1.3) turns it off.
@@ -581,6 +581,8 @@ def status():
 def _with_spotify(s):
     """While Spotify plays here (and mpv doesn't), report it as what plays, so the remote,
     the TV, Home Assistant and Claude show it without knowing about Spotify."""
+    if spotify.refused:
+        s["spotify_refused"] = True  # Spotify won't let this account play over Connect (see spotify.py)
     sp = spotify.now_playing()
     if not sp:
         return s

@@ -190,7 +190,11 @@ function show(s) {
     }
     $('off').classList.toggle('show', !!s.screen_off);   // "off": a black screen
     const playing = s.player_ready && !s.idle;   // audio plays "behind" the home screen
-    $('np').classList.toggle('show', !!playing);
+    $('np').classList.toggle('show', !!(playing || s.spotify_refused));
+    if (s.spotify_refused && !playing) {
+      $('npLabel').textContent = 'Spotify';
+      $('npTitle').textContent = "Spotify won't let this account play here."; $('npState').textContent = 'Use the Spotify app on this TV instead.';
+    }
     if (playing) {
       $('npLabel').textContent = s.source === 'spotify' ? '♪ Spotify' : '♪ Playing';
       $('npTitle').textContent = s.title || ''; $('npState').textContent = s.paused ? 'Paused' : '';

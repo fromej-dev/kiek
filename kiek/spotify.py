@@ -11,6 +11,10 @@ round, when Kiek plays something while Spotify plays, it restarts librespot:
 librespot has no way to be paused from outside, and a restart hands playback
 back to the phone. While Spotify is paused it has the sound output closed,
 so it is left alone.
+
+Spotify refuses to give librespot the key of any song for some accounts (librespot
+issue 1649). librespot then connects fine but skips song after song without a sound,
+and only its log says why. Kiek reads that log, so the remote and the TV can tell.
 """
 import os
 import shutil
@@ -24,6 +28,10 @@ from pathlib import Path
 LIBRESPOT = os.environ.get("KIEK_LIBRESPOT", "librespot")
 ENABLED = os.environ.get("KIEK_SPOTIFY", "1") != "0"
 NAME = os.environ.get("KIEK_SPOTIFY_NAME", "").strip() or "Kiek"
+KEY_ERROR = "error audio key"  # librespot's log line when Spotify refuses a song's key
+REFUSED_AFTER = 2     # songs refused in a row before Kiek says so (one can be a hiccup)
+REFUSED_GAP = 60      # seconds: refusals further apart than this don't count as "in a row"
+REFUSED_SHOW = 300    # seconds the message stays after the last refusal
 EVENT_SCRIPT = Path(__file__).with_name("spotify_event.py")
 
 
@@ -52,12 +60,14 @@ class SpotifyConnect:
         self.proc = None
         self.binary = shutil.which(LIBRESPOT) if ENABLED else None
         self._clear()
+        self._forget_refusals()
 
     # ------------------------------------------------------------ state
     def _clear(self):
         self.track = None      # {name, artist, album, cover, duration, uri}
         self.playing = False   # sound is coming out (not paused)
         self.paused = False
+        self.loading = False   # the next song is being fetched
         self.position = 0.0
         self.pos_at = time.time()
         self.client = ""       # the phone or computer that controls it
@@ -66,6 +76,32 @@ class SpotifyConnect:
     @property
     def available(self):
         return bool(self.binary)
+
+    def _forget_refusals(self):
+        self._refusals = 0
+        self._refused_at = 0.0
+
+    def _is_refused(self):
+        return self._refusals >= REFUSED_AFTER and time.time() - self._refused_at < REFUSED_SHOW
+
+    @property
+    def refused(self):
+        """Spotify won't let this account play here: song after song was refused."""
+        with self.lock:
+            return self._is_refused()
+
+    def log_line(self, line):
+        """One line of librespot's log: counts the songs Spotify refuses to hand over."""
+        if KEY_ERROR not in line:
+            return
+        with self.lock:
+            if (self.playing or self.paused) and not self.loading:
+                return  # only the song after this one, fetched early; this one plays fine
+            now = time.time()
+            self._refusals = self._refusals + 1 if now - self._refused_at < REFUSED_GAP or self._is_refused() else 1
+            self._refused_at = now
+            if self._is_refused():
+                self.track, self.playing, self.paused = None, False, False  # the last song is over
 
     def now_playing(self):
         """What Spotify plays here, or None. Position counts forward while playing."""
@@ -101,12 +137,17 @@ class SpotifyConnect:
                     pos = self.position + time.time() - self.pos_at
                 if pos is not None:
                     self.position, self.pos_at = pos, time.time()
+                if kind in ("playing", "paused"):
+                    self.loading = False
                 if kind == "playing":
                     self.playing, self.paused, claim = True, False, True
+                    self._forget_refusals()
                 elif kind == "paused":
                     self.playing, self.paused = False, True
             elif kind == "loading":
-                claim = True
+                self.loading = True
+                # Songs that are refused never make a sound, so they don't get to close Netflix & co.
+                claim = not self._is_refused()
             elif kind == "sink":
                 claim = ev.get("SINK_STATUS") == "running"
             elif kind == "volume_changed":
@@ -141,7 +182,11 @@ class SpotifyConnect:
             (self.data_dir / "spotify").mkdir(parents=True, exist_ok=True)
             print("starting Spotify Connect as", repr(NAME), flush=True)
             started = time.time()
-            self.proc = subprocess.Popen(self.args(), start_new_session=True)
+            self.proc = subprocess.Popen(self.args(), start_new_session=True, stderr=subprocess.PIPE,
+                                         text=True, encoding="utf-8", errors="replace")
+            for line in self.proc.stderr:  # until it exits; still ends up in Kiek's own log
+                print(line, end="", file=sys.stderr, flush=True)
+                self.log_line(line)
             self.proc.wait()
             with self.lock:
                 self._clear()
@@ -155,6 +200,7 @@ class SpotifyConnect:
         with self.lock:
             had = bool(self.track)
             self._clear()
+            self._forget_refusals()
         proc = self.proc
         if proc and proc.poll() is None:
             try:
@@ -164,9 +210,10 @@ class SpotifyConnect:
         return had
 
     def release(self):
-        """Kiek is about to play something else: stop Spotify if it is making sound."""
+        """Kiek is about to play something else: stop Spotify if it is making sound, or
+        skipping through songs it isn't allowed to play."""
         with self.lock:
-            busy = self.playing
+            busy = self.playing or self._is_refused()
         if busy:
             self.stop()
             time.sleep(0.5)  # let librespot close the sound output

@@ -150,6 +150,9 @@ def _summary(s):
         out["sleep_at"] = time.strftime("%H:%M", time.localtime(s["sleep_at"]))
     if s.get("web_url"):
         out["website"] = s["web_url"]
+    if s.get("spotify_refused"):
+        out["spotify_problem"] = ("Spotify refuses to play songs from this account over Spotify Connect. "
+                                  "Open the Spotify app on the TV instead (open_app).")
     if s.get("player_ready") and not s.get("idle"):
         out["now_playing"] = {k: s.get(k) for k in ("title", "paused", "position", "duration")}
         if s.get("source") == "spotify":  # Spotify Connect: the phone picked the TV as its speaker
