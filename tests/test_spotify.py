@@ -151,3 +151,90 @@ def test_librespot_arguments(monkeypatch):
     assert "--emit-sink-events" in args and "--disable-audio-cache" in args
     hook = args[args.index("--onevent") + 1].split()
     assert hook == [sys.executable, str(ROOT / "kiek" / "spotify_event.py")]
+
+
+# ------------------------------------------------------------ Spotify refuses the account
+KEY_ERROR = "[2026-12-22T11:42:01Z ERROR librespot_core::audio_key] error audio key 0 1\n"
+
+
+def refuse(client, songs=2):
+    for _ in range(songs):
+        client.post("/api/spotify/event", {"PLAYER_EVENT": "loading"})
+        core.spotify.log_line(KEY_ERROR)
+        client.post("/api/spotify/event", {"PLAYER_EVENT": "unavailable"})
+
+
+def test_refused_songs_are_reported(client):
+    refuse(client, 1)
+    assert "spotify_refused" not in client.get("/api/status")[1]  # one can be a hiccup
+    refuse(client, 1)
+    s = client.get("/api/status")[1]
+    assert s["spotify_refused"] is True and s["idle"] is True
+    assert "spotify_problem" in mcp_tools.call_tool("get_status", {})
+    client.post("/api/spotify/event", {"PLAYER_EVENT": "session_disconnected"})
+    assert client.get("/api/status")[1]["spotify_refused"] is True  # still there to read
+    play(client)
+    assert "spotify_refused" not in client.get("/api/status")[1]
+
+
+def test_refused_after_a_song_that_played(client):
+    play(client)
+    refuse(client)
+    s = client.get("/api/status")[1]
+    assert s["spotify_refused"] is True and "spotify" not in s
+
+
+def test_refusal_of_a_song_fetched_early_does_not_count(client):
+    play(client)
+    for _ in range(3):
+        core.spotify.log_line(KEY_ERROR)
+    s = client.get("/api/status")[1]
+    assert "spotify_refused" not in s and s["source"] == "spotify"
+
+
+def test_refusals_far_apart_and_old_ones(client, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("spotify.time.time", lambda: now[0])
+    core.spotify.log_line(KEY_ERROR)
+    now[0] += 61
+    core.spotify.log_line(KEY_ERROR)
+    assert not core.spotify.refused
+    core.spotify.log_line(KEY_ERROR)
+    assert core.spotify.refused
+    now[0] += 301
+    assert not core.spotify.refused
+
+
+def test_opening_the_spotify_app_after_a_refusal(client):
+    refuse(client)
+    client.post("/api/spotify/event", {"PLAYER_EVENT": "loading"})
+    client.post("/api/app", {"name": "Spotify"})
+    s = client.get("/api/status")[1]
+    assert s["screen"] == "web" and "spotify_refused" not in s
+
+
+def test_refused_songs_do_not_close_a_website(client):
+    refuse(client)
+    core.tv.navigate("https://www.netflix.com/")
+    client.post("/api/spotify/event", {"PLAYER_EVENT": "loading"})
+    assert client.get("/api/status")[1]["screen"] == "web"
+
+
+def test_reads_librespots_log(tmp_path, monkeypatch, capfd):
+    from spotify import SpotifyConnect
+    sp = SpotifyConnect(tmp_path, spawn=False)
+    script = tmp_path / "librespot"
+    script.write_text(f"#!/bin/sh\necho '{KEY_ERROR.strip()}' >&2\necho '{KEY_ERROR.strip()}' >&2\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(sp, "args", lambda: [str(script)])
+
+    class Done(Exception):
+        pass
+
+    def stop(_):
+        raise Done
+    monkeypatch.setattr("spotify.time.sleep", stop)
+    with pytest.raises(Done):
+        sp._supervise()
+    assert sp.refused
+    assert capfd.readouterr().err.count("error audio key") == 2  # still in Kiek's log

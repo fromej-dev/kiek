@@ -266,6 +266,7 @@ def _clean_state(request):
         core.history.items = []
     with core.spotify.lock:
         core.spotify._clear()
+        core.spotify._forget_refusals()
     if "fake_mpv" in request.fixturenames or "client" in request.fixturenames:
         request.getfixturevalue("fake_mpv").reset()
     yield

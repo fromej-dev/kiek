@@ -192,6 +192,8 @@ The TV is a **Spotify Connect** speaker, like a smart speaker. In the Spotify ap
 - **Needs Spotify Premium.** Spotify only lets Premium accounts play on Connect speakers. With a free account, open the **Spotify** app on the TV's home screen instead (the web player).
 - **Everyone at home can use it.** Any phone or computer on the same Wi-Fi sees the TV in its device list, without the Kiek password.
 - **Control it from the Spotify app:** skip, seek, shuffle and Spotify's own volume. Kiek can't pause Spotify, so **pause**, **stop** and **Home** on the remote (or in Home Assistant) stop it on the TV and hand it back to the phone. Pick the TV again to carry on.
+- **Connected, but no sound?** Spotify refuses to play songs from some accounts this way ([librespot issue 1649](https://github.com/librespot-org/librespot/issues/1649)); Kiek can't change that. The remote and the TV then say **Spotify won't let this account play here**. Open the **Spotify** app on the TV's home screen instead.
+- **No Spotify DJ:** librespot [doesn't support it yet](https://github.com/librespot-org/librespot/issues/1604). It does work in the Spotify app on the TV's home screen.
 - **One thing at a time:** casting a video or opening Netflix stops Spotify, and starting Spotify stops what Kiek was playing.
 - It's [librespot](https://github.com/librespot-org/librespot), installed from the [raspotify](https://github.com/dtcooper/raspotify) package. Kiek runs it itself, so raspotify's own service stays off.
 
@@ -352,6 +354,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 - **Touchpad or arrows do nothing:** run `ls -l /dev/uinput`. It should belong to group `input`. Reboot once after installing.
 - **TV doesn't switch on, or its remote does nothing:** turn on CEC in the TV's settings (see HDMI-CEC). Check `ls -l /dev/cec*` (group `video`) and `journalctl -u kiek | grep -i cec`.
 - **The TV isn't in Spotify's device list:** check `journalctl -u kiek | grep -i spotify` and `command -v librespot`. Re-run `sudo ./install.sh` to install it. The phone has to be on the same Wi-Fi.
+- **Spotify connects but skips every song:** `journalctl -u kiek | grep "audio key"` shows `error audio key` when Spotify refuses the account (see [Spotify](#spotify)). Use the Spotify app on the TV.
 - **YouTube stopped working:** run `sudo systemctl restart kiek`. That also updates yt-dlp (`journalctl -u kiek-ytdlp`).
 - **The app can't find the TV:** make sure the phone is on the same Wi-Fi, not mobile data or a guest network, and type the address shown on the TV.
 
@@ -384,7 +387,7 @@ assets/logo/            logo, TV mark and app icon (SVG and PNG)
 
 | Call | What it does |
 |---|---|
-| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`). While Spotify plays: `source: "spotify"`, `artist`, `album`, and `spotify` (`name`, `artist`, `album`, `cover`, `duration`, `position`, `paused`, `client`, `volume`); `spotify_connect` says whether librespot is installed |
+| `GET /api/status` | Screen (`home`, `player`, `web`), what's playing, volume, queue, `tracks` (`audio`/`sub`: `id`, `lang`, `title`, `label`, `selected`). While Spotify plays: `source: "spotify"`, `artist`, `album`, and `spotify` (`name`, `artist`, `album`, `cover`, `duration`, `position`, `paused`, `client`, `volume`); `spotify_connect` says whether librespot is installed; `spotify_refused: true` when Spotify won't let the account play over Connect |
 | `GET /api/events` | live updates as Server-Sent Events: a `status` event (the `/api/status` data plus `ts`, the server time of `position`) whenever something changes, a `history` event when the recent list changes, an `apps` event (`items` as in `/apps.json`, `hidden` built-in apps) on connect and when the home screen apps change, a keep-alive every 15 s. The position isn't pushed every second: count forward from `ts` while playing. Browsers pass the password as `?token=` |
 | `POST /api/cast` | `{"url" or "text", "mode": "now" \| "next" \| "queue"}`; a video in Recent resumes where it was stopped unless `"resume": false` |
 | `POST /api/upload` | the raw file as the body; headers `X-Filename`, `X-Mode` |

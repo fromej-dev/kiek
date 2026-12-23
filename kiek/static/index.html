@@ -316,6 +316,13 @@
   <section class="tab active" id="tab-remote">
     <div class="skeleton" id="skeleton"></div>
 
+    <div class="card hide" id="spotRefused" role="status">
+      <div class="eyebrow">Spotify</div>
+      <div class="np-title" style="-webkit-line-clamp:4">Spotify won't let this account play here</div>
+      <p id="spotRefusedText" style="color:var(--dim);font-size:14px;line-height:1.45;margin:6px 0 0"></p>
+      <div class="btnrow" id="spotRefusedBtn"><button class="btn primary" onclick="openTvSpotify()">Open Spotify on the TV</button></div>
+    </div>
+
     <div class="card np hide" id="np">
       <div class="art">
         <div class="fallback"><svg class="i"><use href="#i-movie"/></svg></div>
@@ -1213,7 +1220,21 @@ function webProgress() {
   $('webBar').firstChild.style.width = (100 * p / m.duration).toFixed(2) + '%';
 }
 
+// Spotify Connect connects, but Spotify refuses every song (s.spotify_refused)
+function renderRefused(s) {
+  $('spotRefused').classList.toggle('hide', !s.spotify_refused);
+  $('spotRefusedText').textContent = 'Kiek is connected, but Spotify refuses the songs, so you hear nothing.'
+    + (s.tv_ui ? ' Use the Spotify app on the TV instead.' : '');
+  $('spotRefusedBtn').classList.toggle('hide', !s.tv_ui);
+}
+async function openTvSpotify() {
+  buzz('confirm');
+  const j = await post('/api/app', { name: 'Spotify' });
+  if (j.ok) toast('Opening Spotify');
+}
+
 function render(s) {
+  renderRefused(s);
   S = s; s._at = performance.now();   // when we got it, to count the position forward
   showSleep(s.sleep_at);
   $('skeleton').classList.add('hide');
