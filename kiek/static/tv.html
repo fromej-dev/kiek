@@ -16,7 +16,9 @@
   .clock { font-size:2.6vw; font-weight:300; font-variant-numeric:tabular-nums; text-align:right; }
   .date { font-size:1.05vw; color:var(--dim); text-align:right; }
   h2 { font-size:1.35vw; font-weight:600; color:var(--dim); margin:0 0 1vw; text-transform:uppercase; letter-spacing:.08em; }
-  .row { display:flex; gap:1.4vw; overflow:hidden; padding:.8vw; margin:-.8vw; scroll-behavior:smooth; }
+  /* The row clips, so its padding must fit a selected tile: 7% bigger plus its outline is 1.2vw past each side.
+     scroll-padding keeps that room when the row scrolls to a tile. */
+  .row { display:flex; gap:1.4vw; overflow:hidden; padding:1.6vw; margin:-1.6vw; scroll-padding:1.6vw; scroll-behavior:smooth; }
   .tile { flex:none; width:16vw; height:9vw; border-radius:1vw; background:var(--card); display:flex; flex-direction:column;
     justify-content:flex-end; padding:1.1vw 1.3vw; font-size:1.6vw; font-weight:700; position:relative;
     transition:transform .15s ease, box-shadow .15s ease, outline-color .15s; outline:.25vw solid transparent; outline-offset:.25vw; }
