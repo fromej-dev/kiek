@@ -242,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, {"ok": True, "query": query, "results": results})
 
     def _audio(self, data):
-        """Sound output: scan for and pair a Bluetooth speaker, forget it, or choose
+        """Sound output: scan for and pair a Bluetooth speaker, connect or forget it, or choose
         mode auto (the speaker whenever it's on) or tv."""
         a, action = core.audio, str(data.get("action", "status"))
         if action == "status":
@@ -251,11 +251,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, dict(a.status(), ok=True, devices=a.scan()))
         if action == "pair":
             return self._send(200, dict(a.pair(data.get("mac"), data.get("name")), ok=True))
+        if action == "connect":
+            return self._send(200, dict(a.connect(), ok=True))
         if action == "forget":
             return self._send(200, dict(a.forget(), ok=True))
         if action == "mode":
             return self._send(200, dict(a.set_mode(str(data.get("mode", ""))), ok=True))
-        return self._send(400, {"ok": False, "error": "action must be status, scan, pair, forget or mode"})
+        return self._send(400, {"ok": False, "error": "action must be status, scan, pair, connect, forget or mode"})
 
     def _tv_power(self, action):
         """Off stops playback and blacks out the screen; with HDMI-CEC the TV goes to standby too
