@@ -236,6 +236,9 @@
   .rowline .grow { flex:1; min-width:0; }
   .rowline .k { color:var(--dim); font-size:12.5px; }
   .rowline .v { font-weight:500; word-break:break-word; }
+  .rowline .icon-btn { flex:none; }
+  .rowline .icon-btn:disabled { opacity:.5; }
+  .rowline .icon-btn.go { background:var(--grad); color:#061220; border:0; }
   .rowline .ic { width:40px; height:40px; border-radius:12px; background:var(--card2); display:grid; place-items:center; color:var(--accent); flex:none; }
   .opt { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:13px 4px; border-top:1px solid var(--line); font-size:15.5px; }
   .opt:first-of-type { border-top:0; }
@@ -288,6 +291,8 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.4A8 8 0 0 1 12.3 2z"/></symbol>
   <symbol id="i-subs" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="M17.71 7.71 12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
@@ -469,7 +474,7 @@
 <div class="sheet" id="sheet-bt">
   <div class="grab"></div>
   <h3>Bluetooth speaker</h3>
-  <p class="muted" id="btIntro">Put your speaker in pairing mode, then search. Once paired, the TV’s sound moves to the speaker whenever you switch it on, and back to the TV when you switch it off. Is it also connected to your phone? Then tap Connect.</p>
+  <p class="muted" id="btIntro">Put your speaker in pairing mode, then search. Once paired, the TV’s sound moves to the speaker whenever you switch it on, and back to the TV when you switch it off. Is it also connected to your phone? Then tap the Bluetooth button to connect.</p>
   <div id="btCurrent"></div>
   <div class="btnrow"><button class="btn primary" id="btScan" onclick="btScan()"><svg class="i"><use href="#i-search"/></svg>Search for speakers</button></div>
   <div id="btList" style="margin-top:8px"></div>
@@ -1036,7 +1041,7 @@ function showSound(a) {
   $('soundNote').textContent = !a.available ? (a.reason || '')
     : !sp ? 'Pair a Bluetooth speaker to use it as a backup.'
     : a.mode === 'tv' ? sp.name + ' is paired but not used.'
-    : sp.connected ? '' : sp.name + ' is not connected. It takes over within about 20 s of switching it on. If it doesn’t, tap Speaker, then Connect.';
+    : sp.connected ? '' : sp.name + ' is not connected. It takes over within about 20 s of switching it on. If it doesn’t, tap Speaker to connect it.';
 }
 async function setSound(mode) {
   buzz();
@@ -1047,7 +1052,7 @@ function showBtCurrent(a) {
   const box = $('btCurrent'); box.innerHTML = '';
   if (!a.speaker) return;
   const row = document.createElement('div'); row.className = 'rowline';
-  row.innerHTML = `<div class="ic">${icon('volup')}</div><div class="grow"><div class="k">Paired speaker</div><div class="v"></div><div class="k"></div></div><button class="pill hide">Connect</button><button class="pill">Forget</button>`;
+  row.innerHTML = `<div class="ic">${icon('volup')}</div><div class="grow"><div class="k">Paired speaker</div><div class="v"></div><div class="k"></div></div><button class="icon-btn go hide" aria-label="Connect" title="Connect">${icon('bt')}</button><button class="icon-btn" aria-label="Forget speaker" title="Forget speaker">${icon('trash')}</button>`;
   row.querySelector('.v').textContent = a.speaker.name;
   row.querySelectorAll('.k')[1].textContent = a.speaker.connected ? (a.output === 'speaker' ? 'Connected · playing the sound' : 'Connected') : 'Not connected';
   const [con, forget] = row.querySelectorAll('button');
@@ -1088,7 +1093,7 @@ async function btConnect(sp, row, btn) {
   const j = await post('/api/audio', { action: 'connect' });
   btn.disabled = false;
   if (j.ok) { toast('Connected to ' + sp.name); showBtCurrent(j); showSound(j); }
-  else note.textContent = 'Didn’t connect. Tap Connect to try again.';
+  else note.textContent = 'Didn’t connect. Tap to try again.';
 }
 async function btForget() {
   buzz('confirm');
