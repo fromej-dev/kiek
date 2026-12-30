@@ -5,7 +5,8 @@ browser with Netflix, Spotify Connect) goes through it. Kiek then picks the outp
 
 - mode "auto" (default): the paired Bluetooth speaker while it is connected, otherwise the TV.
   A speaker that is switched on is reconnected within about RETRY seconds; when it goes
-  off, the sound moves back to the TV by itself.
+  off, the sound moves back to the TV by itself. A speaker that is already connected to
+  another device (multipoint) may not come by itself: connect() asks for it explicitly.
 - mode "tv": always the TV, even when the speaker is on.
 
 Without PipeWire (an old install, or KIEK_AUDIO=0) everything plays straight on the TV's
@@ -32,6 +33,7 @@ HDMI_PORT = os.environ.get("HDMI_PORT", "0").strip() or "0"
 HDMI_ADDR = {"0": "fef00700", "1": "fef05700"}
 TICK = 4      # seconds between output checks
 RETRY = 20    # seconds between reconnect attempts while the speaker is off
+SINK_WAIT = 6  # seconds a connected speaker gets to show up as a sound output
 MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 
 
@@ -226,6 +228,49 @@ class Audio:
                 self._save()
             if old and old["mac"] != mac:
                 self.run(["bluetoothctl", "disconnect", old["mac"]], 8)
+        self._settle()
+        return self.status()
+
+    def _connect_sink(self, mac):
+        """Connects and waits for the speaker's sound output. True when it is there."""
+        code, _ = self.run(["bluetoothctl", "connect", mac], 15)
+        if code != 0 and not self._bt_connected():
+            return False
+        end = time.time() + SINK_WAIT
+        while not self._speaker_sink(self._sinks()):
+            if time.time() >= end:
+                return False
+            time.sleep(0.5)
+        return True
+
+    def connect(self):
+        """Connects the paired speaker now and sends the sound to it. For speakers that are
+        connected to another device too (a phone), which don't always come by themselves."""
+        if not self.settings["speaker"]:
+            raise ValueError("No Bluetooth speaker is paired yet")
+        if not self.bluetooth():
+            raise RuntimeError(self.unavailable_reason())
+        with self.busy:
+            sp = self.settings["speaker"]
+            if not sp:  # forgotten while waiting for a scan or reconnect
+                raise ValueError("No Bluetooth speaker is paired yet")
+            ok = self._speaker_sink(self._sinks()) is not None
+            if not ok:
+                self.run(["bluetoothctl", "power", "on"])
+                ok = self._connect_sink(sp["mac"])
+            if not ok:
+                # Linked but without sound (or a half-open link): start over once
+                if self._bt_connected():
+                    self.run(["bluetoothctl", "disconnect", sp["mac"]], 8)
+                ok = self._connect_sink(sp["mac"])
+            self._last_try = time.time()
+            if not ok:
+                raise RuntimeError(f"Couldn't connect to {sp['name']}. Check that it's on and nearby. If it still "
+                                   "doesn't work, disconnect it from one of your other devices and try again.")
+            print("Bluetooth speaker connected:", sp["name"], flush=True)
+            with self.lock:
+                self.settings["mode"] = "auto"
+                self._save()
         self._settle()
         return self.status()
 

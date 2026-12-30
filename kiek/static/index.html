@@ -469,7 +469,7 @@
 <div class="sheet" id="sheet-bt">
   <div class="grab"></div>
   <h3>Bluetooth speaker</h3>
-  <p class="muted" id="btIntro">Put your speaker in pairing mode, then search. Once paired, the TV’s sound moves to the speaker whenever you switch it on, and back to the TV when you switch it off.</p>
+  <p class="muted" id="btIntro">Put your speaker in pairing mode, then search. Once paired, the TV’s sound moves to the speaker whenever you switch it on, and back to the TV when you switch it off. Is it also connected to your phone? Then tap Connect.</p>
   <div id="btCurrent"></div>
   <div class="btnrow"><button class="btn primary" id="btScan" onclick="btScan()"><svg class="i"><use href="#i-search"/></svg>Search for speakers</button></div>
   <div id="btList" style="margin-top:8px"></div>
@@ -1036,7 +1036,7 @@ function showSound(a) {
   $('soundNote').textContent = !a.available ? (a.reason || '')
     : !sp ? 'Pair a Bluetooth speaker to use it as a backup.'
     : a.mode === 'tv' ? sp.name + ' is paired but not used.'
-    : sp.connected ? '' : sp.name + ' is off. It takes over within about 20 s of switching it on.';
+    : sp.connected ? '' : sp.name + ' is not connected. It takes over within about 20 s of switching it on. If it doesn’t, tap Speaker, then Connect.';
 }
 async function setSound(mode) {
   buzz();
@@ -1047,10 +1047,12 @@ function showBtCurrent(a) {
   const box = $('btCurrent'); box.innerHTML = '';
   if (!a.speaker) return;
   const row = document.createElement('div'); row.className = 'rowline';
-  row.innerHTML = `<div class="ic">${icon('volup')}</div><div class="grow"><div class="k">Paired speaker</div><div class="v"></div><div class="k"></div></div><button class="pill">Forget</button>`;
+  row.innerHTML = `<div class="ic">${icon('volup')}</div><div class="grow"><div class="k">Paired speaker</div><div class="v"></div><div class="k"></div></div><button class="pill hide">Connect</button><button class="pill">Forget</button>`;
   row.querySelector('.v').textContent = a.speaker.name;
-  row.querySelectorAll('.k')[1].textContent = a.speaker.connected ? (a.output === 'speaker' ? 'Connected · playing the sound' : 'Connected') : 'Off or out of range';
-  row.querySelector('button').onclick = btForget;
+  row.querySelectorAll('.k')[1].textContent = a.speaker.connected ? (a.output === 'speaker' ? 'Connected · playing the sound' : 'Connected') : 'Not connected';
+  const [con, forget] = row.querySelectorAll('button');
+  con.classList.toggle('hide', !a.available || a.output === 'speaker' || (a.speaker.connected && a.mode === 'tv'));
+  con.onclick = () => btConnect(a.speaker, row, con); forget.onclick = btForget;
   box.appendChild(row);
 }
 async function loadBt() {
@@ -1080,6 +1082,13 @@ async function btPair(d, row) {
   row.disabled = false;
   if (j.ok) { toast('Paired with ' + d.name); $('btList').innerHTML = ''; showBtCurrent(j); showSound(j); setTimeout(loadBt, 4000); }
   else row.querySelector('.k').textContent = 'Didn’t work. Tap to try again.';
+}
+async function btConnect(sp, row, btn) {
+  buzz(); const note = row.querySelectorAll('.k')[1]; btn.disabled = true; note.textContent = 'Connecting…';
+  const j = await post('/api/audio', { action: 'connect' });
+  btn.disabled = false;
+  if (j.ok) { toast('Connected to ' + sp.name); showBtCurrent(j); showSound(j); }
+  else note.textContent = 'Didn’t connect. Tap Connect to try again.';
 }
 async function btForget() {
   buzz('confirm');

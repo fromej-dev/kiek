@@ -57,6 +57,8 @@ class FakeSystem:
             if sub[0] == "connect" and d and d["on"] and d["paired"]:
                 self.connect(mac)
                 return 0, ""
+            if sub[0] == "disconnect" and d:
+                self.disconnect(mac)
             if sub[0] == "remove" and d:
                 d["paired"] = False
                 self.disconnect(mac)
@@ -136,6 +138,41 @@ def test_reconnect_waits_between_tries(fake):
     assert len(sysm.calls) == n
 
 
+def test_connect_button(fake):
+    a, sysm = fake
+    a.pair(MAC)
+    sysm.disconnect(MAC)
+    a.set_mode("tv")
+    st = a.connect()  # also right after a try, and it means: use the speaker
+    assert st["output"] == "speaker" and st["mode"] == "auto" and sysm.default == BT
+    assert st["speaker"]["connected"] is True
+
+
+def test_connect_starts_over_when_linked_without_sound(fake, monkeypatch):
+    a, sysm = fake
+    monkeypatch.setattr(audio_mod, "SINK_WAIT", 0)
+    a.pair(MAC)
+    sysm.sinks.remove(BT)  # the link is up, but the phone has the sound
+    real = sysm.connect
+    monkeypatch.setattr(sysm, "connect", lambda mac: None if mac in sysm.connected else real(mac))
+    assert a.connect()["output"] == "speaker"
+    assert ["bluetoothctl", "disconnect", MAC] in sysm.calls
+
+
+def test_connect_fails_clearly(fake):
+    a, sysm = fake
+    with pytest.raises(ValueError, match="paired"):
+        a.connect()
+    a.pair(MAC)
+    a.set_mode("tv")
+    sysm.devices[MAC]["on"] = False
+    sysm.disconnect(MAC)
+    with pytest.raises(RuntimeError, match="JBL Go"):
+        a.connect()
+    assert a.settings["mode"] == "tv"  # a failed try changes nothing
+    assert not a.busy.locked()
+
+
 def test_mode_tv_keeps_the_sound_on_the_tv(fake):
     a, sysm = fake
     a.pair(MAC)
@@ -189,6 +226,9 @@ def test_api_mode_and_mcp(client, fake, monkeypatch):
     a.pair(MAC)
     code, body, _ = client.post("/api/audio", {"action": "mode", "mode": "tv"})
     assert code == 200 and body["mode"] == "tv" and body["output"] == "tv"
+    code, body, _ = client.post("/api/audio", {"action": "connect"})
+    assert code == 200 and body["ok"] and body["output"] == "speaker"
+    a.set_mode("tv")
     import mcp_tools
     text = mcp_tools.call_tool("sound_output", {"output": "speaker"})
     assert "JBL Go" in text and sysm.default == BT
