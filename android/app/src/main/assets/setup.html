@@ -47,6 +47,7 @@
   .field input:focus { border-color:rgba(79,179,255,.6); }
   .primary { width:100%; height:52px; border-radius:16px; background:var(--grad); color:#061220; font-weight:700; font-size:16px; margin:4px 0 14px; box-shadow:0 10px 26px rgba(79,179,255,.28); }
   .primary:active { transform:scale(.98); }
+  .scan { display:flex; align-items:center; justify-content:center; gap:9px; margin:16px 0 0; }
   .tip { color:var(--faint); font-size:13px; text-align:center; margin-top:auto; padding-top:26px; }
   .err { color:var(--bad); text-align:center; font-size:14px; min-height:20px; margin-top:10px; }
   svg.i { width:22px; height:22px; fill:currentColor; }
@@ -58,6 +59,7 @@
   <symbol id="cast" viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z"/></symbol>
   <symbol id="chev" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></symbol>
   <symbol id="down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="qr" viewBox="0 0 24 24"><path d="M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2zM17 17h2v2h-2zM19 19h2v2h-2zM15 19h2v2h-2z"/></symbol>
   <symbol id="refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
 </svg>
 
@@ -71,6 +73,8 @@
 
   <div class="status" id="status"><div class="spin"></div><span>Searching your Wi-Fi…</span></div>
   <div class="found" id="found"></div>
+  <button class="primary scan" onclick="scan()"><svg class="i"><use href="#qr"/></svg>Scan the QR code on your TV</button>
+  <div class="err" id="err"></div>
   <button class="ghost" id="again" style="display:none" onclick="search()"><svg class="i"><use href="#refresh"/></svg>Search again</button>
 
   <details id="manual">
@@ -81,14 +85,13 @@
       <input id="tok" placeholder="Under the address on the TV" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <button class="primary" onclick="manual()">Connect</button>
   </details>
-  <div class="err" id="err"></div>
 
-  <p class="tip">The address and a QR code are in the bottom corner of the Kiek home screen.</p>
+  <p class="tip">The QR code is in the bottom corner of the Kiek home screen. Scan it and you don’t need the password.</p>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const A = window.Android || { search() {}, connect() {}, haptic() {}, savedAddress() { return ''; }, savedToken() { return ''; } };
+const A = window.Android || { search() {}, connect() {}, scan() {}, haptic() {}, savedAddress() { return ''; }, savedToken() { return ''; } };
 let busyCard = null;
 
 function search() {
@@ -120,8 +123,14 @@ function manual() {
   if (!a) { $('addr').focus(); return; }
   connect(a, $('tok').value);
 }
+function scan() { A.haptic('tick'); $('err').textContent = ''; A.scan(); }
 // ---- called by the app
 window.lc = {
+  scanned(link) {
+    if (!/^https?:\/\/[^\s\/]+/i.test(link)) { $('err').textContent = 'That’s not the QR code of a Kiek TV.'; return; }
+    connect(link, '');  // the link carries the password
+  },
+  scanFailed() { $('err').textContent = 'The scanner didn’t open. Scan the QR code with your camera, then tap “Open app” on the page.'; },
   found(list) {
     const box = $('found'); box.innerHTML = '';
     list.forEach(tv => box.append(card(tv)));
@@ -141,11 +150,8 @@ window.lc = {
     if (busyCard) busyCard.classList.remove('busy'); busyCard = null;
     A.haptic('reject');
     $('err').textContent = msg;
-    $('status').innerHTML = '<span>Try again, or enter the address yourself</span>';
-    if (/password/i.test(msg)) {
-      if (base) $('addr').value = base.replace('http://', '');
-      $('manual').open = true; $('tok').focus();
-    }
+    $('status').innerHTML = '';
+    if (base) $('addr').value = base.replace('http://', '');
   },
 };
 const saved = A.savedAddress(); if (saved) $('addr').value = saved.replace('http://', '');
@@ -153,7 +159,6 @@ const savedTok = A.savedToken(); if (savedTok) $('tok').value = savedTok;
 const h = new URLSearchParams(location.hash.slice(1));
 if (h.get('msg')) {
   $('err').textContent = h.get('msg');
-  if (/password/i.test(h.get('msg'))) { $('manual').open = true; setTimeout(() => $('tok').focus(), 300); }
 }
 if (h.get('address')) {  // opened from a kiek:// link: connect straight away
   $('addr').value = h.get('address').replace('http://', ''); $('tok').value = h.get('token') || '';

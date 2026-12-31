@@ -25,6 +25,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import com.google.mlkit.vision.barcode.common.Barcode;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -242,7 +246,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void needPassword() {
             runOnUiThread(() -> {
-                if (onRemote) showSetup("Your TV needs its password. It’s shown on the TV, under the address.");
+                if (onRemote) showSetup("Your TV has a new password. Scan the QR code on the TV to connect again.");
             });
         }
 
@@ -277,6 +281,23 @@ public class MainActivity extends Activity {
             }, 6000));
         }
 
+        /** Scan the TV's QR code (http://<tv>:8080/#token=...): connects without typing the password. */
+        @JavascriptInterface
+        public void scan() {
+            runOnUiThread(() -> {
+                firstRun = false;  // the user is connecting: don't also connect to the only TV found
+                try {
+                    GmsBarcodeScanning.getClient(MainActivity.this, new GmsBarcodeScannerOptions.Builder()
+                                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build())
+                            .startScan()
+                            .addOnSuccessListener(code -> js("lc.scanned(" + JSONObject.quote(String.valueOf(code.getRawValue())) + ")"))
+                            .addOnFailureListener(e -> js("lc.scanFailed()"));
+                } catch (Exception e) {
+                    js("lc.scanFailed()");
+                }
+            });
+        }
+
         @JavascriptInterface
         public void connect(String address, String typedToken) {
             // a pasted link from the TV's QR code carries the password: http://<tv>:8080/#token=...
@@ -292,8 +313,8 @@ public class MainActivity extends Activity {
                     java.net.HttpURLConnection con = Api.open(MainActivity.this, "/api/status", "GET");
                     int code = con.getResponseCode();
                     if (code == 401) error = token.isEmpty()
-                            ? "This TV needs a password. It’s shown on the TV, under the address. (Or scan the QR code on the TV with your camera and tap “Open app” in its settings.)"
-                            : "Wrong password for this TV. Check the one shown on the TV.";
+                            ? "Scan the QR code on your TV to connect."
+                            : "Wrong password for this TV. Scan the QR code on the TV instead.";
                     else if (code != 200) error = "That doesn’t look like a Kiek TV.";
                     con.disconnect();
                 } catch (Exception e) {

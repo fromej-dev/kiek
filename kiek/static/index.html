@@ -251,6 +251,10 @@
   textarea.typebox { width:100%; min-height:90px; background:var(--bg2); border:1px solid var(--line); border-radius:16px; color:var(--text); font:inherit; font-size:16px; padding:12px; outline:0; resize:none; }
 
   /* ---------- offline + toast */
+  .appbar { display:flex; align-items:center; gap:12px; margin:0 16px 10px; padding:10px 14px; border-radius:16px; background:var(--card); border:1px solid var(--line); font-weight:600; }
+  .appbar.hide { display:none; }
+  .appbar span { flex:1; }
+  .appbar a { text-decoration:none; }
   .offline { position:fixed; inset:0; z-index:15; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:30px; gap:10px; }
   .offline svg { width:80px; height:80px; color:var(--faint); }
   .offline h3 { margin:8px 0 0; font-size:21px; }
@@ -316,6 +320,10 @@
   <button class="icon-btn" onclick="openSheet('settings')" aria-label="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
 </header>
 
+<!-- after scanning the TV's QR code on Android: hand the TV and its password to the app -->
+<div class="appbar hide" id="appBar"><span>Have the Kiek app?</span>
+  <a class="pill" id="appBarOpen" href="#">Open app</a>
+  <button aria-label="Not now" onclick="$('appBar').classList.add('hide')"><svg class="i"><use href="#i-close"/></svg></button></div>
 <main>
   <!-- ======================= REMOTE ======================= -->
   <section class="tab active" id="tab-remote">
@@ -956,12 +964,15 @@ async function loadSettings() {
       checkApk(gh[1], gh[2]);
     }
     if (!APP && /Android/i.test(navigator.userAgent)) {  // hand the address and password to the app
-      const q = 'address=' + encodeURIComponent(location.origin) + (token ? '&token=' + encodeURIComponent(token) : '');
-      const fb = gh ? ';S.browser_fallback_url=' + encodeURIComponent($('apkLink').href) : '';
-      $('openApp').href = `intent://connect?${q}#Intent;scheme=kiek;package=nl.kiek.remote${fb};end`;
+      $('openApp').href = appLink(gh ? $('apkLink').href : '');
       $('openAppRow').classList.remove('hide');
     }
   } catch (e) {}
+}
+function appLink(apk) {  // opens the app on this TV; without the app: the APK
+  const q = 'address=' + encodeURIComponent(location.origin) + (token ? '&token=' + encodeURIComponent(token) : '');
+  const fb = apk ? ';S.browser_fallback_url=' + encodeURIComponent(apk) : '';
+  return `intent://connect?${q}#Intent;scheme=kiek;package=nl.kiek.remote${fb};end`;
 }
 // The newest APK is the "app-latest" GitHub release, titled "Kiek Android app 1.4.57"
 // (older builds: "... (build 57)"). Its last number is the build number, which is
@@ -1313,6 +1324,10 @@ function unlock() {
 }
 
 loadApps(); refresh();
+if (hashTok && !APP && /Android/i.test(navigator.userAgent)) {  // just scanned the QR code
+  $('appBarOpen').href = appLink('https://github.com/fromej-dev/kiek/releases/download/app-latest/Kiek.apk');
+  $('appBar').classList.remove('hide');
+}
 try { const t = params.get('tab') || sessionStorage.getItem('lc_tab'); if (t && t !== 'remote' && $('tab-' + t)) showTab(t); } catch (e) {}
 if (params.get('sheet')) setTimeout(() => openSheet(params.get('sheet')), 300);
 // Live updates: the Pi pushes changes over /api/events. Polling only runs while that stream is down.
