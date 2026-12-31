@@ -63,9 +63,9 @@ From power-on, the TV shows the Kiek logo (no text, no raspberries) until the ho
 The app is built by GitHub from the `android/` folder. The newest version is always at **https://github.com/fromej-dev/kiek/releases/download/app-latest/Kiek.apk**. The remote page also links to it under **Settings & updates**.
 
 1. Open the release page on your phone and tap **Kiek.apk**. Allow installing from your browser when Android asks.
-2. Open **Kiek**. It finds the TV on your Wi-Fi by itself and asks for the password shown on the TV. If it can't find the TV, type the address and password shown on the TV (or paste the link from the QR code).
+2. Open **Kiek**. Tap **Scan the QR code on your TV** and point the phone at the TV: that connects without typing the password. Can't scan? Pick the TV from the list, or type the address and password shown on the TV (or paste the link from the QR code).
 
-Already opened the remote in your phone's browser by scanning the QR code? Tap **Settings → Open app** there to hand the address and password to the app.
+Already opened the remote in your phone's browser by scanning the QR code? Tap **Open app** at the top (or later under **Settings**) to hand the address and password to the app.
 
 What you get:
 
@@ -333,7 +333,7 @@ All settings live in `/etc/default/kiek`. After changing one, run `sudo systemct
 **Password:** the installer gives every new TV a random password, so others on your Wi-Fi can't control the TV or send it files. The TV shows it under the address, and the QR code contains it (`http://<pi>:8080/#token=<password>`; the part after `#` never reaches the server or its logs).
 
 - **Browser:** scan the QR code, or open the remote and type the password when it asks. It's remembered.
-- **App:** it asks for the password the first time, or when it changes. **Change TV** also takes it, or paste the link from the QR code into the address field.
+- **App:** tap **Scan the QR code on your TV** the first time, or when the password changes. You can also type the password, or paste the link from the QR code into the address field.
 - **Home Assistant:** discovery finds the TV, then asks for the password. If it changes later, Home Assistant shows a **Re-authenticate** notice that asks for the new one.
 - **MCP:** add `--header "Authorization: Bearer <password>"` in Claude Code, or pass the password as the bridge's third argument.
 - **Change it:** set a new `KIEK_TOKEN` in `/etc/default/kiek` and run `sudo systemctl restart kiek`. **Turn it off:** `KIEK_TOKEN=off`.
